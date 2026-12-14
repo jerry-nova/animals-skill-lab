@@ -40,6 +40,7 @@ test('PostgreSQL: row isolation, immutable ratings, coach permissions and privat
   await db.exec(migration)
   await db.exec(migration)
   await db.exec(await readFile('supabase/migrations/003_v1.sql', 'utf8'))
+  await db.exec(await readFile('supabase/migrations/004_missions.sql', 'utf8'))
   await db.exec('set role service_role')
   const allowed = async () => (await db.query('select lab_take_attempt() as ok')).rows[0].ok
   for (let i = 0; i < 30; i++) assert.equal(await allowed(), true)
@@ -140,6 +141,54 @@ test('PostgreSQL: row isolation, immutable ratings, coach permissions and privat
   await count('comments', 2)
   await count('reviews', 2)
   await count('submissions', 2)
+  // 実データがある状態で V1.1 → V1.2。再実行しても既存の分類と履歴は維持する。
+  await db.exec('reset role')
+  const levels = await readFile('supabase/migrations/006_skill_levels.sql', 'utf8')
+  await db.exec(levels)
+  await db.exec(levels)
+  const groupScore = (level, score) => `insert into ratings(pair_id,skill,score)
+    select '${pair}',id,${score} from skills where level=${level}`
+  const upper = await scalar('select id from skills where level=3 limit 1')
+  const edit = (targets) => `select lab_edit_mission('${task}','updated','notes',1,null,${targets})`
+  const advanced = `array['${upper}'::uuid]`
+  assert.deepEqual(
+    (await db.query('select count(*)::int n from skills group by level order by level')).rows.map(
+      (r) => r.n,
+    ),
+    [4, 3, 3],
+  )
+  await login(student)
+  await db.exec(groupScore(1, 3))
+  await denied(groupScore(2, 3))
+  await login(admin)
+  await denied(edit(advanced))
+  await db.exec(groupScore(1, 3))
+  await denied(groupScore(3, 3))
+  await db.exec(groupScore(2, 3))
+  await db.exec(groupScore(3, 3))
+  await db.exec(edit(advanced))
+  for (const score of [2, 1, 0]) {
+    await db.exec(groupScore(1, score))
+    await denied(groupScore(2, 3))
+    await login(student)
+    await denied(groupScore(3, 3))
+    await login(admin)
+    await db.exec(edit('array[]::uuid[]'))
+    assert.equal(await scalar(`select skill from mission_skills where mission='${task}'`), upper)
+    await db.exec(groupScore(1, 3))
+    await db.exec(edit(advanced))
+  }
+  await login(student)
+  await db.exec(groupScore(3, 2))
+  assert.equal(
+    await scalar(`select count(*) from ratings where author='${admin}' and skill='${upper}'`),
+    1,
+  )
+  await count('comments', 2)
+  await count('reviews', 2)
+  await count('submissions', 2)
+  await count('audio', 4)
+  assert.equal(await state(), '合格')
   assert.equal(await scalar('select lab_usage()'), 2148)
   assert.ok((await scalar('select count(*) from notifications')) > 0)
   await db.exec('update notifications set read_at=now()')
