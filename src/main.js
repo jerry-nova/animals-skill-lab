@@ -1,0 +1,64 @@
+import { createClient } from '@supabase/supabase-js'
+
+const db = createClient('https://qqxrmxerftfspgyrhosp.supabase.co',
+  'sb_publishable_Ms4JYqzy47N6wjJ-s9LKOQ_p4HHsU2z',
+  { auth: { detectSessionInUrl: false, storage: sessionStorage } })
+const el = selector => document.querySelector(selector)
+const form = el('form')
+const status = el('#status')
+const logout = el('#logout')
+const roles = { admin: '管理者・DJ講師', coach: 'DJ講師', student: '受講者' }
+let revision = 0
+
+db.auth.onAuthStateChange((event, session) => {
+  const current = ++revision
+  el('#login').hidden = !!session
+  logout.hidden = !session
+  el('#member').hidden = true
+  el('h2').textContent = el('#role').textContent = ''
+  delete document.body.dataset.role
+  status.textContent = session ? 'プロフィールを確認中…' : ''
+  if (!session) return
+  // Auth のロック解放後に RLS 対象のデータを取得
+  setTimeout(async () => {
+    const { data, error } = await db.from('profiles').select('name,role')
+      .eq('id', session.user.id).maybeSingle()
+    if (current !== revision) return
+    if (error || !data || !Object.hasOwn(roles, data.role)) {
+      status.textContent = '利用権限を確認できません。通信状態または管理者の登録設定をご確認ください。'
+      return
+    }
+    document.body.dataset.role = data.role
+    el('h2').textContent = data.name
+    el('#role').textContent = roles[data.role]
+    el('#member').hidden = false
+    status.textContent = ''
+  }, 0)
+})
+
+form.onsubmit = async event => {
+  event.preventDefault()
+  const button = form.querySelector('button')
+  button.disabled = true
+  status.textContent = '認証中…'
+  try {
+    const { error } = await db.auth.signInWithPassword(Object.fromEntries(new FormData(form)))
+    if (error) throw error
+    form.reset()
+  } catch {
+    status.textContent = 'ログインできません。入力内容と通信状態をご確認ください。'
+  } finally {
+    button.disabled = false
+  }
+}
+logout.onclick = async () => {
+  logout.disabled = true
+  try {
+    const { error } = await db.auth.signOut({ scope: 'local' })
+    if (error) throw error
+  } catch {
+    status.textContent = 'ログアウトできません。通信状態をご確認の上、再試行してください。'
+  } finally {
+    logout.disabled = false
+  }
+}

@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b0c0f">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://qqxrmxerftfspgyrhosp.supabase.co; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>ANIMALS — SKILL LAB</title>
+<link rel="stylesheet" href="./src/style.css">
+</head>
+<body>
+<header><strong><svg viewBox="0 0 42 28" aria-hidden="true"><path fill="currentColor" d="M0 27 14 1h7L7 27zm11 0L25 1h5l12 26h-8L27 11l-8 16z"/></svg> ANIMALS</strong><span>SKILL LAB <b>/</b> 01</span></header>
+<main>
+<div class="deck" aria-hidden="true">
+<div class="disc"><div class="label">A<span>01</span></div></div>
+<div class="arm"></div><small>33 ⅓ &nbsp; • &nbsp; STEREO</small>
+</div>
+<section>
+<small>DJ PERFORMANCE LAB</small>
+<h1>SKILL LAB<span>.</span></h1>
+<div id="login" hidden>
+<p>登録済みのアカウントでログイン</p>
+<form>
+<label>メールアドレス<input name="email" type="email" autocomplete="username" required placeholder="name@example.com"></label>
+<label>パスワード<input name="password" type="password" autocomplete="current-password" required placeholder="••••••••"></label>
+<button>ログイン <span>→</span></button>
+</form>
+</div>
+<div id="member" hidden><h2></h2><p id="role"></p></div>
+<p role="status" id="status">セッションを確認中…</p>
+<button hidden id="logout">ログアウト</button>
+</section>
+</main>
+<footer>ANIMALS &nbsp; / &nbsp; DJ TRAINING <span>V1.0</span></footer>
+<script type="module" src="./src/main.js"></script>
+</body></html>
