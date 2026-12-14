@@ -66,7 +66,7 @@ export function view(d, team, me, page) {
         : `<div>${a.ready ? btn('play', '▶ 試聴', a.id) + btn('download', '保存', a.id) : btn('finish', '送信確認', a.id)}
   ${a.owner_id === me ? btn('delete', '削除', a.id) : ''}</div>`,
     )
-  const active = d.missions.filter((m) => m.status !== '合格')
+  const active = d.missions.filter((m) => !m.archived_at && m.status !== '合格')
   const todo = active.filter((m) => ['未着手', '練習中', '再提出'].includes(m.status))
   const usage = panel(
     'STORAGE',
@@ -139,14 +139,14 @@ export function view(d, team, me, page) {
       (d.missions
         .map((m) => {
           const attempts = d.submissions.filter((s) => s.mission === m.id)
-          const buttons = coach
-            ? btn('demo', 'お手本を添付', m.id) +
+          const buttons = m.archived_at ? '' : coach
+            ? btn('edit-mission', '編集', m.id) + btn('remove-mission', '削除', m.id) + btn('demo', 'お手本を添付', m.id) +
               (m.status === '提出済み' ? btn('advance', '評価開始', m.id) : '')
             : (m.status === '未着手' ? btn('advance', '練習開始', m.id) : '') +
               (todo.includes(m) ? btn('submit', m.status === '再提出' ? '再提出' : '提出', m.id) : '')
           return panel(
             esc(m.title),
-            `<b>${m.status}</b>　LV ${m.difficulty}　期限 ${when(m.due_at)}
+            `<b>${m.archived_at ? 'アーカイブ · ' : ''}${m.status}</b>　LV ${m.difficulty}　期限 ${when(m.due_at)}
       <p>${esc(m.description)}</p>${d.mission_skills
         .filter((t) => t.mission === m.id)
         .map((t) => skill(t.skill))
@@ -176,7 +176,7 @@ export function view(d, team, me, page) {
                     when(review.created_at) +
                     '</time>',
                 )
-              : coach && !i
+              : coach && !i && !m.archived_at
                 ? btn('review', '講師レビュー', s.id)
                 : '')
           )
