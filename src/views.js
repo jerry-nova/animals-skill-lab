@@ -126,7 +126,7 @@ export function view(d, team, me, page) {
   const legend = '<span class="pink">● 自己評価</span>　<span class="blue">● 講師評価</span>'
   if (page === 'HOME') {
     const feedback = d.ratings
-      .filter((r) => r.pair_id === team.id && ids.has(r.skill) && r.author === team.coach)
+      .filter((r) => r.pair_id === team.id && r.author === team.coach)
       .sort(newestFirst)
       .slice(0, 3)
       .map((r) => ratingEntry(r, skill(r.skill), true))
@@ -196,6 +196,8 @@ export function view(d, team, me, page) {
         </div>
         ${children}</div>`
     }
+    const historicalIds = new Set(d.ratings.filter((r) => r.pair_id === team.id).map((r) => r.skill))
+    const lockedHistory = d.skills.filter((s) => !ids.has(s.id) && historicalIds.has(s.id))
     return panel(
       'SKILL TREE',
       legend +
@@ -210,7 +212,8 @@ export function view(d, team, me, page) {
                 .join('') +
               '</details>',
           )
-          .join(''),
+          .join('') +
+        (lockedHistory.length ? `<details class="stage-group"><summary>ロック中の評価履歴（閲覧のみ）</summary>${lockedHistory.map((s) => `<div class="branch"><strong>${esc(s.label_ja ?? s.name)}</strong><small>${esc(s.name)} · ロック中</small><details class="skill-history" data-skill="${esc(s.id)}"><summary aria-label="${esc(s.name)}の評価履歴">評価履歴</summary><div class="history-list"></div></details></div>`).join('')}</details>` : ''),
     )
   }
   if (page === 'MISSION')
