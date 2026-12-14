@@ -175,7 +175,7 @@ for (const [width, role] of [
       await act('new')
       await page.fill('[name=name]', 'Test')
       await page.fill('textarea', 'practice')
-      await page.selectOption('[name=targets]', tables.skills[0].id)
+      await page.locator('[name=targets]').first().check()
       await save()
       assert.deepEqual(assigned.targets, [tables.skills[0].id])
       await act('review')
