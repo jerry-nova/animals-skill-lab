@@ -1,3 +1,4 @@
+import { unlockedSkills, levelNames, levelOf } from './levels.js'
 import { view, esc, when, btn, marks, kinds } from './views.js'
 import { inspect, upload, draw, pathOf, clock } from './audio.js'
 import './lab.css'
@@ -278,7 +279,9 @@ export function mount(db, me) {
     const track = d.audio.find((a) => a.id === id)
     const note = d.comments.find((c) => c.id === id)
     const audio = player.querySelector('audio')
+    const visible = unlockedSkills(d, team)
     const skills = d.skills.map((s) => [s.id, s.name])
+    const available = visible.map(s => [s.id, s.name])
     switch (action) {
       case 'page':
       case 'missions':
@@ -286,6 +289,7 @@ export function mount(db, me) {
         render()
         return
       case 'rate':
+        if (!visible.some(s => s.id === id)) throw Error('未解放のスキルです。')
         return dialog(
           d.skills.find((s) => s.id === id).name,
           select('評価', 'score', [['', '未評価'], ...marks.map((v, i) => [String(i), v])]) + area(),
@@ -302,6 +306,7 @@ export function mount(db, me) {
           'SKILL',
           field('項目名', 'name', skill?.name) +
             field('説明', 'description', skill?.description) +
+            select('段階', 'level', levelNames.map((n,i) => [String(i+1),n]), String(levelOf(skill || {}))) +
             select(
               '親スキル',
               'parent',
@@ -310,6 +315,7 @@ export function mount(db, me) {
             ),
           (v) => {
             v.parent ||= null
+            v.level = Number(v.level)
             let parent = v.parent
             const seen = new Set([id])
             while (parent) {
@@ -339,18 +345,19 @@ export function mount(db, me) {
           m ? 'EDIT MISSION' : 'NEW MISSION',
           field('タイトル', 'name', m?.title) +
             area('説明', m?.description || '', true) +
-            '<fieldset><legend>対象スキル（複数選択可）</legend>' + skills.map(([key, name]) => {
+            '<fieldset><legend>対象スキル（複数選択可）</legend>' + available.map(([key, name]) => {
               const jp = {'BPM MATCH':'BPM合わせ','BEAT MATCH':'拍合わせ','PHRASE MATCH':'フレーズ合わせ','GAIN CONTROL':'音量調整','EQ MIX':'EQミックス','FADER CONTROL':'フェーダー操作','CUE POINT':'CUEポイント設定','LONG MIX':'ロングミックス（16〜32小節）','SHORT MIX':'ショートミックス（4〜8小節）','QUICK MIX':'クイックミックス'}
               return '<label style="display:flex;align-items:center;gap:12px;padding:8px 0"><input style="width:20px;min-width:20px;height:20px;margin:0" type="checkbox" name="targets" value="' + esc(key) + '"' + (m && d.mission_skills.some(t => t.mission === id && t.skill === key) ? ' checked' : '') + '>' + esc(jp[name] || name) + '</label>'
             }).join('') + '</fieldset>' +
             field('難易度 1〜5', 'level_no', String(m?.difficulty || 1), 'required type="number" min="1" max="5"') +
             field('提出期限', 'deadline', local, 'type="datetime-local"'),
           (v, data) => {
-            if (!data.getAll('targets').length) throw Error('対象スキルを1つ以上選択してください。')
+            const targets = [...data.getAll('targets'), ...(m ? d.mission_skills.filter(t => t.mission === id && !visible.some(s => s.id === t.skill)).map(t => t.skill) : [])]
+            if (!targets.length) throw Error('対象スキルを1つ以上選択してください。')
             return rpc(m ? 'edit_mission' : 'assign', {
               name: v.name,
               notes: v.body,
-              targets: data.getAll('targets'),
+              targets,
               level_no: Number(v.level_no),
               deadline: v.deadline ? new Date(v.deadline).toISOString() : null,
               ...(m ? { target: id } : { team: team.id }),
