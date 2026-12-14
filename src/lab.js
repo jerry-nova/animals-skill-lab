@@ -339,18 +339,23 @@ export function mount(db, me) {
           m ? 'EDIT MISSION' : 'NEW MISSION',
           field('タイトル', 'name', m?.title) +
             area('説明', m?.description || '', true) +
-            select('対象スキル', 'targets', skills, m ? d.mission_skills.filter(t => t.mission === id).map(t => t.skill) : '', 'multiple required') +
+            '<fieldset><legend>対象スキル（複数選択可）</legend>' + skills.map(([key, name]) => {
+              const jp = {'BPM MATCH':'BPM合わせ','BEAT MATCH':'拍合わせ','PHRASE MATCH':'フレーズ合わせ','GAIN CONTROL':'音量調整','EQ MIX':'EQミックス','FADER CONTROL':'フェーダー操作','CUE POINT':'CUEポイント設定','LONG MIX':'ロングミックス（16〜32小節）','SHORT MIX':'ショートミックス（4〜8小節）','QUICK MIX':'クイックミックス'}
+              return '<label style="display:flex;align-items:center;gap:12px;padding:8px 0"><input style="width:20px;min-width:20px;height:20px;margin:0" type="checkbox" name="targets" value="' + esc(key) + '"' + (m && d.mission_skills.some(t => t.mission === id && t.skill === key) ? ' checked' : '') + '>' + esc(jp[name] || name) + '</label>'
+            }).join('') + '</fieldset>' +
             field('難易度 1〜5', 'level_no', String(m?.difficulty || 1), 'required type="number" min="1" max="5"') +
             field('提出期限', 'deadline', local, 'type="datetime-local"'),
-          (v, data) =>
-            rpc(m ? 'edit_mission' : 'assign', {
+          (v, data) => {
+            if (!data.getAll('targets').length) throw Error('対象スキルを1つ以上選択してください。')
+            return rpc(m ? 'edit_mission' : 'assign', {
               name: v.name,
               notes: v.body,
               targets: data.getAll('targets'),
               level_no: Number(v.level_no),
               deadline: v.deadline ? new Date(v.deadline).toISOString() : null,
               ...(m ? { target: id } : { team: team.id }),
-            }),
+            })
+          },
         )
       }
       case 'review':
