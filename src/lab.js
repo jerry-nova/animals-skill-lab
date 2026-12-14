@@ -1,0 +1,430 @@
+import { view, esc, when, btn, marks, kinds } from './views.js'
+import { inspect, upload, draw, pathOf, clock } from './audio.js'
+import './lab.css'
+
+const $ = (s) => document.querySelector(s)
+const tables = [
+  'profiles',
+  'pairs',
+  'skills',
+  'mission_skills',
+  'missions',
+  'submissions',
+  'reviews',
+  'ratings',
+  'audio',
+  'comments',
+  'notifications',
+]
+const pages = ['HOME', 'SKILLS', 'MISSION', 'AUDIO LAB']
+async function result(request) {
+  const { data, error } = await request
+  if (error) throw Error('データを処理できません。権限・容量・接続を確認してください。')
+  return data
+}
+async function rows(db, table) {
+  const key =
+    table === 'skills'
+      ? 'position'
+      : ['pairs', 'profiles'].includes(table)
+        ? 'id'
+        : table === 'mission_skills'
+          ? 'mission'
+          : 'created_at'
+  const list = []
+  do {
+    let query = db
+      .from(table)
+      .select('*')
+      .order(key, { ascending: key !== 'created_at' })
+    if (key !== 'id') query = query.order(table === 'mission_skills' ? 'skill' : 'id')
+    const batch = await result(query.range(list.length, list.length + 499))
+    list.push(...batch)
+    if (batch.length < 500) return list
+  } while (true)
+}
+const field = (label, name, value = '', extra = 'required') =>
+  `<label>${label}<input name="${name}" value="${esc(value)}" ${extra}></label>`
+const area = (label = 'コメント', value = '', required = false) =>
+  `<label>${label}<textarea maxlength="4000" name="body" ${required ? 'required' : ''}>${esc(value)}</textarea></label>`
+const select = (label, name, options, value = '', extra = '') =>
+  `<label>${label}<select name="${name}" ${extra}>${options.map(([k, v]) => `<option value="${esc(k)}" ${k === value ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>`
+
+export function mount(db, me) {
+  const lab = $('#lab'),
+    screen = $('#screen'),
+    player = $('#player'),
+    editor = $('#editor'),
+    sync = $('#sync')
+  const cancel = new AbortController()
+  const bucket = db.storage.from('lab-audio')
+  let version,
+    all,
+    d,
+    team,
+    page = 'HOME',
+    playing,
+    serial = 0,
+    busy = false,
+    pending = false
+  const disposed = () => cancel.signal.aborted
+  lab.hidden = false
+  const notice = (msg) => {
+    if (!disposed()) sync.textContent = msg
+  }
+  const rpc = (name, args) => result(db.rpc('lab_' + name, args))
+  const insert = (name, values) => result(db.from(name).insert({ pair_id: team.id, ...values }))
+  function closePlayer() {
+    playing = null
+    player.querySelector('audio')?.pause()
+    player.replaceChildren()
+    player.hidden = true
+  }
+  function render() {
+    if (!team) {
+      $('#toolbar').replaceChildren()
+      $('nav').replaceChildren()
+      screen.textContent = '担当ペアが未登録です。管理者にご確認ください。'
+      closePlayer()
+      return
+    }
+    d = Object.fromEntries(
+      Object.entries(all).map(([k, v]) => [
+        k,
+        Array.isArray(v) ? v.filter((r) => !r.pair_id || r.pair_id === team.id) : v,
+      ]),
+    )
+    const other = (t) =>
+      all.profiles.find((p) => p.id === (t.student === me ? t.coach : t.student))?.name
+    $('#toolbar').innerHTML = select(
+      '担当ペア',
+      'team',
+      all.pairs.map((t) => [t.id, other(t)]),
+      team.id,
+    )
+    $('nav').innerHTML = pages
+      .map((p) => `<button data-act="page" data-id="${p}" aria-pressed="${page === p}">${p}</button>`)
+      .join('')
+    screen.innerHTML = view(d, team, me, page)
+    if (playing) {
+      if (!d.audio.some((a) => a.id === playing.id && !a.deleted_at)) closePlayer()
+      else comments()
+    }
+  }
+  async function refresh(force = false) {
+    const id = ++serial
+    try {
+      const nextVersion = await rpc('revision')
+      if (disposed() || id !== serial || (!force && editor.open)) return
+      if (!force && all && version === nextVersion) {
+        notice('')
+        return
+      }
+      const values = await Promise.all([...tables.map((t) => rows(db, t)), rpc('usage')])
+      if (disposed() || id !== serial || (!force && editor.open)) return
+      const next = Object.fromEntries([...tables, 'usage'].map((t, i) => [t, values[i]]))
+      if (force || JSON.stringify(next) !== JSON.stringify(all)) {
+        all = next
+        team = all.pairs.find((t) => t.id === team?.id) || all.pairs[0]
+        render()
+      }
+      version = nextVersion
+      notice('')
+    } catch (e) {
+      if (id === serial) notice('同期できません。自動で再試行します。')
+    }
+  }
+  notice('データを読み込み中…')
+  refresh()
+  const poll = () => {
+    if (!document.hidden && !busy && !editor.open) refresh()
+  }
+  const timer = setInterval(poll, 20000)
+  document.addEventListener('visibilitychange', poll, { signal: cancel.signal })
+  lab.onchange = (e) => {
+    if (e.target.name === 'team') {
+      team = all.pairs.find((t) => t.id === e.target.value)
+      closePlayer()
+      render()
+    }
+  }
+  function dialog(title, content, save) {
+    editor.innerHTML = `<form><h3>${esc(title)}</h3>${content}<progress hidden max="1"></progress>
+      <p role="alert"></p><button>保存</button>${btn('cancel', 'キャンセル')}</form>`
+    editor.showModal()
+    editor.oncancel = (e) => {
+      if (busy) e.preventDefault()
+    }
+    editor.querySelector('[data-act=cancel]').onclick = () => {
+      if (!busy) editor.close()
+    }
+    editor.querySelector('form').onsubmit = async (e) => {
+      e.preventDefault()
+      if (busy) return
+      busy = true
+      const data = new FormData(e.target)
+      const alert = editor.querySelector('[role=alert]')
+      alert.textContent = '処理中…'
+      e.target.querySelectorAll('button').forEach((b) => (b.disabled = true))
+      try {
+        await save(Object.fromEntries(data), data)
+        if (!disposed()) {
+          editor.close()
+          await refresh(true)
+        }
+      } catch (err) {
+        alert.textContent = err.message
+      } finally {
+        busy = false
+        e.target.querySelectorAll('button').forEach((b) => (b.disabled = false))
+      }
+    }
+  }
+  const finish = (target, removing = false) => rpc('finish', { target, removing })
+  function uploadForm(action, id) {
+    const kind = action === 'demo' ? 'demo' : action === 'submit' ? 'submission' : null
+    const options = kind
+      ? [[kind, kinds[kind]]]
+      : Object.entries(kinds).filter(([k]) => k !== 'submission')
+    dialog(
+      'AUDIO LAB',
+      field('タイトル', 'title') +
+        select('種別', 'kind', options) +
+        select(
+          '課題',
+          'mission',
+          id
+            ? [[id, d.missions.find((m) => m.id === id).title]]
+            : [['', 'なし'], ...d.missions.map((m) => [m.id, m.title])],
+        ) +
+        field(
+          '音源 • 最大 50 MB / MP3 320kbps 推奨',
+          'file',
+          '',
+          'type="file" required accept=".mp3,.wav,.m4a"',
+        ) +
+        area(),
+      async ({ file, mission, ...form }) => {
+        const progress = editor.querySelector('progress')
+        progress.hidden = false
+        progress.removeAttribute('value')
+        const meta = await inspect(file, d.usage)
+        if (disposed()) return
+        const track = await result(
+          db
+            .from('audio')
+            .insert({ ...meta, ...form, mission: mission || null, pair_id: team.id })
+            .select()
+            .single(),
+        )
+        progress.value = 0
+        try {
+          await upload(db, track, file, progress, cancel.signal)
+          await finish(track.id)
+        } catch {
+          await refresh(true)
+          throw Error('送信または確定に失敗しました。AUDIO LAB で送信確認か削除を選んでください。')
+        }
+      },
+    )
+  }
+  function comments() {
+    const audio = player.querySelector('audio')
+    if (!audio) return
+    const list = d.comments.filter((c) => c.audio_id === playing.id).sort((a, b) => a.at_ms - b.at_ms)
+    const paint = () => {
+      draw(player.querySelector('canvas'), playing, audio.currentTime, list)
+      player.querySelector('output').textContent =
+        clock(audio.currentTime) + ' / ' + clock(playing.duration)
+    }
+    audio.ontimeupdate = paint
+    paint()
+    player.querySelector('.notes').innerHTML = list
+      .map((c) => {
+        const parent = list.find((r) => r.id === c.reply_to)
+        return `<div class="note">${btn('seek', clock(c.at_ms / 1000), c.id)}
+      ${esc(d.profiles.find((p) => p.id === c.author)?.name)} · ${when(c.created_at)}
+      ${parent ? '<blockquote>↳ ' + esc(parent.body) + '</blockquote>' : ''}<p>${esc(c.body)}</p>
+      ${btn('reply', '返信', c.id)}${c.author === me ? btn('edit', '編集', c.id) + btn('remove', '削除', c.id) : ''}</div>`
+      })
+      .join('')
+  }
+  async function openTrack(a) {
+    closePlayer()
+    playing = a
+    player.hidden = false
+    player.innerHTML = `<h3>${esc(a.title)}</h3>${btn('close', '閉じる')}
+      <canvas width="1400" height="180" aria-label="波形上をタップして移動"></canvas>
+      <output></output>${a.peaks ? '' : '　この音源の波形はありません'}
+      <audio controls preload="metadata"></audio>${btn('comment', '＋ 現在位置にコメント')}
+      <p role="status"></p><div class="notes"></div>`
+    const audio = player.querySelector('audio')
+    async function sign() {
+      const { signedUrl } = await result(bucket.createSignedUrl(pathOf(a), 7200))
+      if (audio.isConnected) audio.src = signedUrl
+    }
+    audio.onerror = () => {
+      player.querySelector('[role=status]').textContent =
+        '再生できません。再度開くか MP3 に変換してください。'
+    }
+    player.querySelector('canvas').onclick = (e) => {
+      audio.currentTime = (e.offsetX / e.currentTarget.clientWidth) * a.duration
+    }
+    comments()
+    player.scrollIntoView({ block: 'start' })
+    await sign()
+  }
+  async function act(action, id) {
+    const track = d.audio.find((a) => a.id === id)
+    const note = d.comments.find((c) => c.id === id)
+    const audio = player.querySelector('audio')
+    const skills = d.skills.map((s) => [s.id, s.name])
+    switch (action) {
+      case 'page':
+      case 'missions':
+        page = action === 'page' ? id : 'MISSION'
+        render()
+        return
+      case 'rate':
+        return dialog(
+          d.skills.find((s) => s.id === id).name,
+          select('評価', 'score', [['', '未評価'], ...marks.map((v, i) => [String(i), v])]) + area(),
+          (v) =>
+            insert('ratings', {
+              skill: id,
+              score: v.score === '' ? null : Number(v.score),
+              body: v.body,
+            }),
+        )
+      case 'skill': {
+        const skill = d.skills.find((s) => s.id === id)
+        return dialog(
+          'SKILL',
+          field('項目名', 'name', skill?.name) +
+            field('説明', 'description', skill?.description) +
+            select(
+              '親スキル',
+              'parent',
+              [['', 'なし'], ...skills.filter(([k]) => k !== id)],
+              skill?.parent,
+            ),
+          (v) => {
+            v.parent ||= null
+            let parent = v.parent
+            const seen = new Set([id])
+            while (parent) {
+              if (seen.has(parent)) throw Error('親スキルが循環しています。')
+              seen.add(parent)
+              parent = d.skills.find((s) => s.id === parent)?.parent
+            }
+            return result(
+              id
+                ? db.from('skills').update(v).eq('id', id)
+                : db.from('skills').insert({ ...v, position: skills.length + 1 }),
+            )
+          },
+        )
+      }
+      case 'new':
+        return dialog(
+          'NEW MISSION',
+          field('タイトル', 'name') +
+            area('説明', '', true) +
+            select('対象スキル', 'targets', skills, '', 'multiple required') +
+            field('難易度 1〜5', 'level_no', '1', 'required type="number" min="1" max="5"') +
+            field('提出期限', 'deadline', '', 'type="datetime-local"'),
+          (v, data) =>
+            rpc('assign', {
+              name: v.name,
+              notes: v.body,
+              targets: data.getAll('targets'),
+              level_no: Number(v.level_no),
+              deadline: v.deadline ? new Date(v.deadline).toISOString() : null,
+              team: team.id,
+            }),
+        )
+      case 'review':
+        return dialog(
+          'REVIEW',
+          select('判定', 'passed', [
+            ['no', '再提出'],
+            ['yes', '合格'],
+          ]) + area('講師コメント', '', true),
+          (v) => insert('reviews', { submission: id, body: v.body, passed: v.passed === 'yes' }),
+        )
+      case 'advance':
+        await rpc('advance', { target: id })
+        break
+      case 'read':
+        await result(db.from('notifications').update({ read_at: new Date().toISOString() }).eq('id', id))
+        break
+      case 'submit':
+      case 'demo':
+      case 'upload':
+        return uploadForm(action, id)
+      case 'finish':
+        await finish(id)
+        break
+      case 'delete':
+        if (!confirm('音源を削除しますか？ 履歴と添削は残ります。')) return
+        await result(bucket.remove([pathOf(track)]))
+        await finish(id, true)
+        break
+      case 'play':
+        return openTrack(track)
+      case 'close':
+        return closePlayer()
+      case 'download': {
+        const { signedUrl } = await result(
+          bucket.createSignedUrl(pathOf(track), 120, { download: track.title + '.' + track.ext }),
+        )
+        if (!disposed()) location.assign(signedUrl)
+        return
+      }
+      case 'seek':
+        audio.currentTime = note.at_ms / 1000
+        return
+      case 'remove':
+        if (!confirm('コメントを削除しますか？')) return
+        await result(db.from('comments').delete().eq('id', id))
+        break
+      case 'comment':
+      case 'edit':
+      case 'reply': {
+        audio.pause()
+        const at = note?.at_ms ?? Math.round(audio.currentTime * 1000)
+        return dialog(
+          clock(at / 1000),
+          area(action === 'reply' ? '返信' : 'コメント', action === 'edit' ? note.body : '', true),
+          (v) =>
+            action === 'edit'
+              ? result(db.from('comments').update(v).eq('id', id))
+              : insert('comments', { ...v, audio_id: playing.id, at_ms: at, reply_to: id || null }),
+        )
+      }
+    }
+    await refresh(true)
+  }
+  lab.onclick = async (e) => {
+    const b = e.target.closest('[data-act]')
+    if (!b || pending || busy) return
+    pending = true
+    try {
+      await act(b.dataset.act, b.dataset.id)
+    } catch (err) {
+      notice(err.message)
+    } finally {
+      pending = false
+    }
+  }
+  return () => {
+    cancel.abort()
+    clearInterval(timer)
+    closePlayer()
+    editor.close()
+    editor.replaceChildren()
+    lab.hidden = true
+    lab.onclick = lab.onchange = null
+    for (const node of [screen, sync, $('#toolbar'), $('nav')]) node.replaceChildren()
+  }
+}

@@ -3,22 +3,25 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { PGlite } from '@electric-sql/pglite'
 
-test('PostgreSQL: row isolation, immutable ratings, coach permissions and private objects', async t => {
+test('PostgreSQL: row isolation, immutable ratings, coach permissions and private objects', async (t) => {
   const db = new PGlite()
   t.after(() => db.close())
-  const [admin, student, stranger, pair, audio] = [1,2,3,4,5].map(n=>'00000000-0000-4000-8000-00000000000'+n)
+  const [admin, student, stranger, pair, audio] = [1, 2, 3, 4, 5].map(
+    (n) => '00000000-0000-4000-8000-00000000000' + n,
+  )
   await db.exec(`
     create role service_role; create role anon; create role authenticated;
     create schema auth; create schema storage;
     create table auth.users(id uuid primary key);
     create function auth.uid() returns uuid language sql as $$ select current_setting('app.uid')::uuid $$;
     create table storage.buckets(id text,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
-    create table storage.objects(bucket_id text,name text);
+    create table storage.objects(bucket_id text,name text,metadata jsonb);
     alter table storage.objects enable row level security;
     grant usage on schema auth,storage to authenticated,anon;
     grant select on storage.objects to authenticated,anon;
+    grant insert,delete on storage.objects to authenticated;
   `)
-  await db.exec(await readFile('supabase/migrations/001_lab.sql','utf8'))
+  await db.exec(await readFile('supabase/migrations/001_lab.sql', 'utf8'))
   await db.exec(`
     insert into auth.users values ('${admin}'),('${student}'),('${stranger}');
     insert into profiles values ('${admin}','A','admin'),('${student}','S','student'),('${stranger}','B','coach');
@@ -28,27 +31,31 @@ test('PostgreSQL: row isolation, immutable ratings, coach permissions and privat
     insert into storage.objects values ('lab-audio','${pair}/${audio}.mp3');
     set role anon;
   `)
-  const count = async (table,n) => assert.equal((await db.query('select * from '+table)).rows.length,n,table)
-  const denied = sql => assert.rejects(db.exec(sql),{code:'42501'})
-  const login = id => db.exec("set role authenticated; set app.uid='"+id+"'")
+  const count = async (table, n) =>
+    assert.equal((await db.query('select * from ' + table)).rows.length, n, table)
+  const denied = (sql) => assert.rejects(db.exec(sql), { code: '42501' })
+  const login = (id) => db.exec("set role authenticated; set app.uid='" + id + "'")
   await db.exec('reset role')
-  const migration = await readFile('supabase/migrations/002_login_limit.sql','utf8')
+  const migration = await readFile('supabase/migrations/002_login_limit.sql', 'utf8')
   await db.exec(migration)
   await db.exec(migration)
+  await db.exec(await readFile('supabase/migrations/003_v1.sql', 'utf8'))
   await db.exec('set role service_role')
   const allowed = async () => (await db.query('select lab_take_attempt() as ok')).rows[0].ok
-  for(let i=0;i<30;i++) assert.equal(await allowed(),true)
-  assert.equal(await allowed(),false)
-  await db.exec("reset role; update lab_private.login_window set started=now()-interval '61 seconds'; set role service_role")
-  assert.equal(await allowed(),true)
+  for (let i = 0; i < 30; i++) assert.equal(await allowed(), true)
+  assert.equal(await allowed(), false)
+  await db.exec(
+    "reset role; update lab_private.login_window set started=now()-interval '61 seconds'; set role service_role",
+  )
+  assert.equal(await allowed(), true)
   await db.exec('set role anon')
   await denied('select lab_take_attempt()')
   await denied('select * from profiles')
-  await count('storage.objects',0)
+  await count('storage.objects', 0)
   await login(student)
   await denied('select lab_take_attempt()')
-  await count('skills',10)
-  await count('storage.objects',1)
+  await count('skills', 10)
+  await count('storage.objects', 1)
   await denied("update profiles set role='admin'")
   const mission = `insert into missions(pair_id,title,description,difficulty) values ('${pair}','test','',1)`
   await denied(mission)
@@ -59,10 +66,105 @@ test('PostgreSQL: row isolation, immutable ratings, coach permissions and privat
   await login(admin)
   await db.exec(mission)
   await db.exec(rate)
-  await count('ratings',2)
+  await count('ratings', 2)
+  const scalar = async (sql) => Object.values((await db.query(sql)).rows[0])[0]
+  const before = await scalar('select lab_revision()')
+  const task = await scalar(
+    `select lab_assign('${pair}','mix','brief',2,null,array(select id from skills limit 1))`,
+  )
+  await count('mission_skills', 1)
+  assert.notEqual(await scalar('select lab_revision()'), before)
+  const advance = `select lab_advance('${task}')`
+  const state = () => scalar(`select status from missions where id='${task}'`)
+  await denied(advance)
+  await login(student)
+  await denied("update missions set status='合格'")
+  await denied(`select lab_assign('${pair}','bad','',1,null,array(select id from skills limit 1))`)
+  await db.exec(advance)
+  assert.equal(await state(), '練習中')
+  const reserve = (
+    kind = 'submission',
+    size = 1024,
+  ) => `insert into audio(pair_id,mission,title,kind,bytes,duration,ext)
+    values ('${pair}','${task}','take','${kind}',${size},10,'wav') returning id`
+  const object = (id, bytes = 1024) =>
+    `insert into storage.objects values ('lab-audio','${pair}/${id}.wav','{"size":${bytes}}')`
+  const finish = (id, remove = false) => `select lab_finish('${id}',${remove})`
+  const take = await scalar(reserve())
+  await denied(object(take, 1025))
+  await denied(
+    `insert into submissions(pair_id,mission,audio_id) values ('${pair}','${task}','${take}')`,
+  )
+  await login(admin)
+  await denied(object(take))
+  await denied(finish(take))
+  await denied(reserve())
+  const demo = await scalar(reserve('demo'))
+  await db.exec(object(demo))
+  await db.exec(finish(demo))
+  await login(student)
+  await db.exec(object(take))
+  await db.exec(finish(take))
+  assert.equal(await state(), '提出済み')
+  await denied(advance)
+  const comment = (body) =>
+    `insert into comments(pair_id,audio_id,body,at_ms) values ('${pair}','${take}','${body}',123) returning id`
+  const note = await scalar(comment('cue'))
+  await db.exec("update comments set body='edit'")
+  const review = (pass) => `insert into reviews(pair_id,submission,body,passed)
+    select '${pair}',id,'review',${pass} from submissions order by created_at desc limit 1`
+  await denied(review(true))
+  await login(admin)
+  await db.exec("update comments set body='bad'; delete from comments")
+  assert.equal(await scalar('select body from comments'), 'edit')
+  await db.exec(`insert into comments(pair_id,audio_id,body,at_ms,reply_to)
+    values ('${pair}','${take}','good',123,'${note}')`)
+  await db.exec("delete from storage.objects where name like '%" + take + "%'")
+  await count('storage.objects', 3)
+  await db.exec(advance)
+  assert.equal(await state(), '評価中')
+  await db.exec(review(false))
+  assert.equal(await state(), '再提出')
+  await login(student)
+  const take2 = await scalar(reserve())
+  await db.exec(object(take2))
+  await db.exec(finish(take2))
+  await count('submissions', 2)
+  await login(admin)
+  await db.exec(review(true))
+  assert.equal(await state(), '合格')
+  await login(student)
+  await denied(reserve())
+  await db.exec(`delete from storage.objects where name='${pair}/${take}.wav'`)
+  await db.exec(finish(take, true))
+  await count('comments', 2)
+  await count('reviews', 2)
+  await count('submissions', 2)
+  assert.equal(await scalar('select lab_usage()'), 2148)
+  assert.ok((await scalar('select count(*) from notifications')) > 0)
+  await db.exec('update notifications set read_at=now()')
+  await db.exec(`delete from comments where id='${note}'`)
+  assert.equal(await scalar('select reply_to from comments'), null)
+  for (let i = 0; i < 19; i++) await db.exec(reserve('free', 50000000))
+  await assert.rejects(db.exec(reserve('free', 50000000)), /容量不足/)
   await login(stranger)
-  await count('profiles',1)
-  for (const table of ['pairs','missions','ratings','audio','storage.objects']) await count(table,0)
+  await count('profiles', 1)
+  for (const table of [
+    'pairs',
+    'missions',
+    'ratings',
+    'audio',
+    'comments',
+    'notifications',
+    'reviews',
+    'submissions',
+    'mission_skills',
+    'storage.objects',
+  ])
+    await count(table, 0)
+  await denied(comment('bad'))
+  await denied(reserve('free'))
+  await denied(finish(take2, true))
   await denied(rate)
   await denied(mission)
 })

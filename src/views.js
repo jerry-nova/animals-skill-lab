@@ -1,0 +1,200 @@
+import { clock } from './audio.js'
+export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';')
+export const when = (v) =>
+  v ? new Date(v).toLocaleString('ja-JP', { dateStyle: 'short', timeStyle: 'short' }) : '期限なし'
+export const marks = ['×', '△', '○', '◎']
+export const kinds = { practice: '練習', free: '自由練習', demo: 'お手本', submission: '課題提出' }
+export const mb = (n) => (n / 1e6).toFixed(2) + ' MB'
+export const btn = (action, label, id = '') =>
+  `<button type="button" data-act="${action}" data-id="${esc(id)}">${esc(label)}</button>`
+const panel = (title, body) => `<article><h3>${title}</h3>${body || '<p>まだありません</p>'}</article>`
+const mark = (r) => marks[r?.score] ?? '未評価'
+const row = (text, action = '') => `<div class="row"><div>${text}</div>${action}</div>`
+const pct = (n, total) => (total ? Math.round((n * 100) / total) : 0)
+
+function radar(skills, latest, team) {
+  const n = skills.length
+  function pt(i, r) {
+    const a = (2 * Math.PI * i) / n
+    return [160 + Math.sin(a) * r, 160 - Math.cos(a) * r]
+  }
+  const polygon = (r, color, fill = 'none') =>
+    `<polygon points="${skills.map((_, i) => pt(i, r(i))).join(' ')}" fill="${fill}" fill-opacity=".18" stroke="${color}" stroke-width="1.8"/>`
+  return `<svg class="radar" viewBox="0 0 320 320" aria-label="スキル番号ごとの自己評価と講師評価" role="img">
+  ${[40, 80, 120].map((r) => polygon(() => r, '#414651')).join('')}
+  ${skills
+    .map((s, i) => {
+      const [x, y] = pt(i, 120),
+        [tx, ty] = pt(i, 140)
+      return `<path d="M160 160 L${x} ${y}" stroke="#363a44"/><text x="${tx}" y="${ty + 4}" fill="#ccd2df" text-anchor="middle" font-size="13">${i + 1}</text>`
+    })
+    .join('')}
+  ${[team.student, team.coach]
+    .map((id, j) => {
+      const color = j ? '#61aaff' : '#ff72bb'
+      return polygon((i) => (latest(skills[i].id, id)?.score || 0) * 40, color, color)
+    })
+    .join('')}</svg>`
+}
+
+export function view(d, team, me, page) {
+  const coach = me === team.coach
+  const name = (id) => esc(d.profiles.find((p) => p.id === id)?.name)
+  const skill = (id) => esc(d.skills.find((s) => s.id === id)?.name)
+  const latest = (id, user) => d.ratings.find((r) => r.skill === id && r.author === user)
+  const learned = (id) => d.skills.filter((s) => latest(s.id, id)?.score === 3).length
+  const comparison = (s) =>
+    `<span class="pink">${mark(latest(s.id, team.student))}</span> / <span class="blue">${mark(latest(s.id, team.coach))}</span>`
+  const history = (r) =>
+    row(
+      `<b>${mark(r)}</b>　${skill(r.skill)}<p>${esc(r.body)}</p><time>${name(r.author)} · ${when(r.created_at)}</time>`,
+    )
+  const track = (a) =>
+    row(
+      `<strong>${esc(a.title)}</strong><time>${kinds[a.kind]} · ${name(a.owner_id)} · ${when(a.created_at)}</time>
+  <p>${clock(a.duration)}　${mb(a.bytes)}　${a.ext.toUpperCase()}　${esc(a.body)}</p>${esc(d.missions.find((m) => m.id === a.mission)?.title)}`,
+      a.deleted_at
+        ? '<details><summary>削除済み · 添削履歴</summary>' +
+            (d.comments
+              .filter((c) => c.audio_id === a.id)
+              .map(
+                (c) =>
+                  `<p>${clock(c.at_ms / 1000)}　${name(c.author)} · ${when(c.created_at)}<br>${esc(c.body)}</p>`,
+              )
+              .join('') || 'コメントなし') +
+            '</details>'
+        : `<div>${a.ready ? btn('play', '▶ 試聴', a.id) + btn('download', '保存', a.id) : btn('finish', '送信確認', a.id)}
+  ${a.owner_id === me ? btn('delete', '削除', a.id) : ''}</div>`,
+    )
+  const active = d.missions.filter((m) => m.status !== '合格')
+  const todo = active.filter((m) => ['未着手', '練習中', '再提出'].includes(m.status))
+  const usage = panel(
+    'STORAGE',
+    `<b>${(d.usage / 1e7).toFixed(2)}%</b><meter min="0" max="1000000000" value="${d.usage}"></meter>
+    ${mb(d.usage)} 使用 · 残り ${mb(1e9 - d.usage)}${d.usage >= 8e8 ? '<p class="warn">80% 以上使用中。不要な音源を削除してください。</p>' : ''}`,
+  )
+  const legend = '<span class="pink">● 自己評価</span>　<span class="blue">● 講師評価</span>'
+  if (page === 'HOME') {
+    const feedback = [
+      ...d.ratings.filter((r) => r.author === team.coach),
+      ...d.comments.filter((c) => c.author === team.coach),
+      ...d.reviews,
+    ]
+      .filter((r) => r.body)
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))[0]
+    return `<div class="columns"><div>${panel(
+      'SKILL OVERVIEW',
+      `
+      <div class="metric">${pct(learned(team.coach), d.skills.length)}% <time>講師判定 ◎　${learned(team.coach)} / ${d.skills.length}</time></div>
+      ${legend}　自己習得 ${learned(team.student)} 件
+      ${radar(d.skills, latest, team)}
+      ${d.skills.map((s, i) => row(i + 1 + '　' + esc(s.name), comparison(s))).join('')}`,
+    )}
+      ${usage}</div><div>
+      ${panel('MISSION　未提出 ' + todo.length, active.map((m) => row(esc(m.title) + '<br><time>' + when(m.due_at) + '</time>', btn('missions', m.status))).join(''))}
+      ${panel('COACH FEEDBACK', feedback ? esc(feedback.body) + '<p>' + when(feedback.created_at) + '</p>' : '')}
+      ${panel('INBOX', d.notifications.map((n) => row(esc(n.body) + '<br><time>' + when(n.created_at) + '</time>', n.read_at ? '<span>既読</span>' : btn('read', '既読にする', n.id))).join(''))}
+      ${panel(
+        'RECENT AUDIO',
+        d.audio
+          .filter((a) => a.ready && !a.deleted_at)
+          .slice(0, 3)
+          .map(track)
+          .join(''),
+      )}
+      ${panel('GROWTH', d.ratings.slice(0, 5).map(history).join(''))}</div></div>`
+  }
+  if (page === 'SKILLS') {
+    const admin = d.profiles.find((p) => p.id === me)?.role === 'admin'
+    const visited = new Set()
+    function branch(s) {
+      if (visited.has(s.id)) return ''
+      visited.add(s.id)
+      const children = d.skills
+        .filter((c) => c.parent === s.id)
+        .map(branch)
+        .join('')
+      return `<div class="branch">${row(
+        `<strong>${esc(s.name)}</strong><p>${esc(s.description)}</p>${comparison(s)}`,
+        '<div>' +
+          btn('rate', coach ? '講師評価' : '自己評価', s.id) +
+          (admin ? btn('skill', '編集', s.id) : '') +
+          '</div>',
+      )}
+        ${children}</div>`
+    }
+    return (
+      panel(
+        'SKILL TREE',
+        legend +
+          '<p>◎ 習得済み　○ 概ねできる　△ 練習が必要　× 未習得</p>' +
+          (admin ? btn('skill', '＋ スキル追加') : '') +
+          [...d.skills.filter((s) => !s.parent), ...d.skills].map(branch).join(''),
+      ) + panel('GROWTH HISTORY', d.ratings.map(history).join(''))
+    )
+  }
+  if (page === 'MISSION')
+    return (
+      (coach ? btn('new', '＋ 課題を作成') : '') +
+      (d.missions
+        .map((m) => {
+          const attempts = d.submissions.filter((s) => s.mission === m.id)
+          const buttons = coach
+            ? btn('demo', 'お手本を添付', m.id) +
+              (m.status === '提出済み' ? btn('advance', '評価開始', m.id) : '')
+            : (m.status === '未着手' ? btn('advance', '練習開始', m.id) : '') +
+              (todo.includes(m) ? btn('submit', m.status === '再提出' ? '再提出' : '提出', m.id) : '')
+          return panel(
+            esc(m.title),
+            `<b>${m.status}</b>　LV ${m.difficulty}　期限 ${when(m.due_at)}
+      <p>${esc(m.description)}</p>${d.mission_skills
+        .filter((t) => t.mission === m.id)
+        .map((t) => skill(t.skill))
+        .join(' / ')}
+      <div>${buttons}</div>
+      ${d.audio
+        .filter((a) => a.ready && a.mission === m.id && a.kind !== 'submission')
+        .map(track)
+        .join('')}
+      ${attempts
+        .map((s, i) => {
+          const review = d.reviews.find((r) => r.submission === s.id)
+          const a = d.audio.find((a) => a.id === s.audio_id)
+          return (
+            '<h4>提出 ' +
+            (attempts.length - i) +
+            ' · ' +
+            when(s.created_at) +
+            '</h4>' +
+            (a ? track(a) : esc(s.body)) +
+            (review
+              ? row(
+                  (review.passed ? '合格' : '再提出') +
+                    '　' +
+                    esc(review.body) +
+                    '<br><time>' +
+                    when(review.created_at) +
+                    '</time>',
+                )
+              : coach && !i
+                ? btn('review', '講師レビュー', s.id)
+                : '')
+          )
+        })
+        .join('')}`,
+          )
+        })
+        .join('') || panel('MISSION', ''))
+    )
+  return (
+    btn('upload', '＋ 音源をアップロード') +
+    usage +
+    panel(
+      'AUDIO LAB',
+      d.audio
+        .filter((a) => a.ready || (!a.deleted_at && a.owner_id === me))
+        .map(track)
+        .join(''),
+    )
+  )
+}

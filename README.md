@@ -1,44 +1,48 @@
-# ANIMALS SKILL LAB
+# ANIMALS SKILL LAB V1.0
 
-Phase 1 は個別アクセスパスワードだけでログインし、本人のプロフィールを表示します。管理者も受講者も実メール・氏名の入力やアカウント選択は不要です。端末のターミナル操作も不要です。
+ANIMALS の DJ 実技指導アプリ。GitHub Pages 向けの静的フロントと Supabase の Auth、PostgreSQL、Private Storage、Edge Function で構成します。PC へのインストールやターミナル操作は不要です。
 
-## 管理者のブラウザ設定
+## 管理者の初期設定（ブラウザのみ）
 
-1. [Supabase 管理画面](https://supabase.com/dashboard/project/qqxrmxerftfspgyrhosp) でプロジェクト ID、Tokyo、Free、Project URL と Publishable key を [src/main.js](src/main.js) と照合します。Authentication で Allow new users to sign up と匿名ログインを無効にし、Email のパスワード認証だけ有効にします。内部識別子を Auth で使うためです。実メールでユーザーを作成しないでください。
-2. **001 適用済みの場合は再実行しません。** 新規の空プロジェクトだけ [001_lab.sql](supabase/migrations/001_lab.sql) を先に実行します。SQL Editor → New query で [002_login_limit.sql](supabase/migrations/002_login_limit.sql) の全文を貼って Run。Data API で public を公開対象にし、lab_private は含めません。Storage の lab-audio が Private、50,000,000 バイト上限で、別の広い許可ポリシーがないことを確認します。
-3. Edge Functions → Secrets でパスワードマネージャーなどを使い、別々にランダム生成した英数字各48文字以上を LAB_PEPPER と LAB_ISSUE_SECRET に設定します。前者は永続鍵です。安全にバックアップし、変更すると全員の再発行が必要です。後者は発行時だけ設定する一時鍵です。初回は LAB_ROTATE_UID が未設定であることを確認します。標準の SUPABASE_URL、SUPABASE_ANON_KEY、SUPABASE_SERVICE_ROLE_KEY は関数内でのみ使用します。鍵や UID を GitHub、チャット、画面共有、フロントの環境変数に載せないでください。
-4. Edge Functions → Deploy a new function → Via Editor で名前を **lab-login** にし、[index.js](supabase/functions/lab-login/index.js) 全文でエディターのサンプルを置き換えて Deploy。ログイン前の呼び出し用に、この関数だけ Details / Settings の **Verify JWT with legacy secret** を OFF にして保存します。DB の RLS は有効のままです。
-5. 関数の Test で POST、Content-Type を application/json にして次の JSON の値を一時鍵に置換し、1 人ずつ送信します。1 回の成功ごとに新しい Auth ユーザーが作成されます。返った uid と code をその場で本人別に安全に保管し、code だけを本人に安全な経路で渡します。Jerry、Tiffany の順で記録し、取り違えないでください。応答をログやスクリーンショットに保存しないでください。
+**既に 001 と 002 を適用済みなら追加 SQL は 003 だけです。** 既存アカウントをそのまま使う場合は関数を更新し、発行手順を飛ばします。適用前にバックアップと対象プロジェクトを確認してください。
+
+1. [Supabase](https://supabase.com/dashboard/project/qqxrmxerftfspgyrhosp) で Tokyo、Free、Project URL、Publishable key を [src/main.js](src/main.js) と照合します。Authentication で一般登録と匿名ログインを無効にし、内部識別用の Email パスワード認証だけ有効にします。実メールでのユーザー作成は不要です。Data API に public を含め、lab_private は含めません。
+2. SQL Editor → New query で未適用分だけ順に全文を貼り、各ファイルを一度ずつ Run します。[001 基本 DB](supabase/migrations/001_lab.sql) → [002 試行制限](supabase/migrations/002_login_limit.sql) → [003 V1 機能](supabase/migrations/003_v1.sql)。001 は新規環境専用です。003 は既存テーブルを維持し、提出ごとのレビューと提出音源に一意制約を追加します。既存の重複でエラーになった場合はデータを消さずに中断してください。Storage の lab-audio が Private、ファイル上限 50,000,000 バイトで、他の緩いポリシーがないこと、組織の Usage とプロジェクト上限も確認します。
+3. Edge Functions → Secrets で LAB_PEPPER を設定します。既存の値は維持してください。新規ならパスワードマネージャーでランダムな英数字 32 文字以上を生成して安全に保管します。変更すると全員の再発行が必要です。標準の SUPABASE_URL、SUPABASE_SERVICE_ROLE_KEY、SUPABASE_ANON_KEY は関数内だけで使います。
+4. Edge Functions → lab-login → Code（新規は Deploy a new function → Via Editor）に [index.js 全文](supabase/functions/lab-login/index.js) を貼って Deploy。関数名は lab-login とし、ログイン前に使うこの関数だけ Verify JWT with legacy secret を OFF にします。RLS は有効に保ちます。
+
+### 初回発行・パスワード変更
+
+- 初回は LAB_ROTATE_UID が未設定であることを確認します。再発行時だけ Authentication → Users で本人の UID を照合し、先に LAB_ROTATE_UID に設定して反映を待ちます。再発行は指定した本人の内部識別子と認証情報を更新し、UID と履歴を維持します。
+- Secrets に一時鍵 LAB_ISSUE_SECRET を設定します。LAB_PEPPER や利用者パスワードとは独立したランダムな英数字 32 文字以上を毎回新しく生成します。関数の Test で POST、Content-Type は application/json とし、次の値を置換して送信します。
 
 ```json
-{"action":"issue","secret":"一時鍵に置換"}
+{"action":"issue","secret":"一時鍵に置換","code":"本人専用の新しいアクセスパスワードに置換"}
 ```
 
-6. すぐに **LAB_ISSUE_SECRET を Secrets から削除**し、Test の入力を消します。設定の反映後、発行要求が 401 で拒否されることを確認します。LAB_PEPPER は削除しません。初回のみ [bootstrap.sql](supabase/bootstrap.sql) の UID 2 か所を置き換えて SQL Editor で一度だけ実行します。Table Editor で profiles 2 行と pairs の担当関係、skills 10 行を確認します。既存プロフィールがある場合は次節の再発行手順を使います。
+- 管理者が利用者ごとに異なる 8〜128 文字を指定します。大文字・小文字・空白は区別し、制御文字は不可です。推測されやすいもの、既知の漏洩、現在使用中の値は拒否します。応答には UID だけが返ります。新規発行は成功ごとに 1 アカウント作られるため、Jerry と Tiffany を取り違えずに記録します。本人にはパスワードだけを安全に渡してください。鍵・UID・パスワード・トークンを GitHub やチャット、ログに貼らないでください。
+- 発行後すぐに LAB_ISSUE_SECRET を削除し、反映後に LAB_ROTATE_UID も削除して Test の入力を消します。発行が無効になったことを確認します。初回だけ [bootstrap.sql](supabase/bootstrap.sql) の 2 つの UID を置換して SQL Editor で実行します。既存ペアには再実行しません。漏洩時には既存セッションの無効化も確認します。発行済み JWT は期限まで有効な場合があります。
 
-### 既存ユーザーの移行・紛失時の再発行
+## 使い方
 
-新規作成はせず、管理者が Authentication → Users で対象の UID を本人と照合します。Edge Functions → Secrets に LAB_ROTATE_UID としてその UID を先に設定し、反映後に新しい LAB_ISSUE_SECRET を設定します。手順 5 を対象者につき一度だけ実行します。対象 Auth ユーザーの内部識別子とパスワードを更新し、UID、プロフィール、ペア、履歴を維持します。旧認証情報は使えなくなります。返った UID を照合し、一時鍵を先に削除してから LAB_ROTATE_UID も削除します。bootstrap.sql は再実行しません。漏えい時は既存セッションの失効も確認してください。発行済み JWT は期限まで有効な場合があります。
+- **HOME** で担当ペアを切り替え、習得率、レーダー、未提出課題、最新添削、通知、音源、成長履歴、容量を確認します。習得率は講師の最新評価が ◎ の項目数を全項目数で割ります。レーダーの中心は × と未評価で共通です。直下の一覧で区別できます。
+- **SKILLS** で Tiffany は自己評価、Jerry は講師評価を記録します。◎・○・△・×・未評価とコメントは追記履歴です。管理者はスキルと親子関係を編集できます。
+- **MISSION** で講師が課題と対象スキルを作成し、必要に応じてお手本を添付します。受講者が練習開始・音源提出、講師が評価開始・レビューを行います。再提出でも提出履歴を残します。
+- **AUDIO LAB** で双方が練習・自由練習・見本音源を投稿できます。提出は MISSION から行います。試聴で波形をタップするか標準プレイヤーで移動し、現在位置にコメントを付けます。時刻ボタンで移動、返信、本人のコメント編集・削除ができます。iPhone の音量は端末ボタンを使います。
+- **同期** は表示中 20 秒ごとと画面復帰時です。編集中は一時停止し、変更時だけ RLS 対象のデータを再取得します。通知はアプリ内です。エラー時は保存結果を確認してから再試行してください。
 
-## マージ前の実環境確認
+## 運用と制限
 
-- まず関数の Test で POST 本文を `{"code":"本人のアクセスパスワード"}` にして Auth トークンが返ることを確認します。誤入力時は一律 401 です。実際のトークンは共有しません。
-- 非公開のクラウド開発画面で両者のログイン、本人名・テーマ・権限、再読み込み、ログアウトを確認します。未認証と無関係なテスト利用者による別ペアのデータ・非公開音源へのアクセスを実際の Data API / Storage API で検証します。SQL Editor の管理者実行では RLS 検証になりません。本番音源の書き込みは Phase 4 まで行いません。
-- 実環境の確認と管理者承認が済むまでマージ・公開しません。
-
-## 認証とデータ
-
-関数が暗号学的乱数で 192 ビットのアクセスパスワード（小文字の16進数48桁）を発行します。HMAC-SHA-256 と別々の用途ラベルで予約ドメインの内部識別子と Auth 用パスワードを導出します。アクセスパスワードの保存やユーザー一覧の走査はしません。通常ログインでは Auth のセッショントークンだけを返し、以降は本人の JWT と RLS でアクセスします。SDK がタブの sessionStorage にセッションを保持・更新し、ログアウトは現在のセッションを対象とします。
-
-試行制限は全インスタンス合計で最初の試行から60秒間に30回です。成功・失敗・発行を含み、制限の確認に失敗した場合も拒否します。集中すると正規利用者も一時的にログインできません。制限は関数経由に適用され、Auth 自体の制限は Supabase 側で管理します。
-
-- profiles に管理者・講師・受講者を定義します。ロールと pairs の割り当ては SQL 管理者のみ変更できます。講師は担当ペアのみ、受講者は自分のペアのみ参照できます。admin は共通スキルも編集できます。
-- skills は親項目に対応します。ratings は評価者と時刻を自動記録する追記履歴です。著者とペアから自己・講師評価を区別します。未評価は行なしまたは NULL、0〜3 は × △ ○ ◎ です。
-- missions、mission_skills、submissions、reviews は課題、対象スキル、再提出を含む提出、講師判定を保持します。提出者と判定者は固定ペアから決まります。状態遷移の自動化は Phase 3 です。
-- audio はファイル削除後も残すメタデータ、comments はミリ秒位置と返信、notifications は本人専用です。Private Bucket の読み取りには ペアUUID/音源UUID.拡張子 と未削除メタデータの一致が必要です。通知発行は後続実装です。
+- Auth はアクセスパスワードから HMAC-SHA-256 と永続鍵で内部識別子と認証用パスワードを別々に導出します。同じ入力は同じ内部識別子になるため Auth の一意制約で重複を防ぎます。従来の 48 桁コードも有効です。セッションはタブの sessionStorage に保持し、SDK が更新します。ログアウトは現在のセッションが対象です。
+- 発行・再発行のみ zxcvbn で推測回数を評価し、無料の [Pwned Passwords](https://haveibeenpwned.com/API/v3#PwnedPasswords) に SHA-1 の先頭 5 桁だけを送ります。照会不能時も発行を拒否します。通常ログインには外部照会がありません。401 は拒否理由を区別しません。発行できない場合は一時鍵、強度、重複、外部接続と試行制限を確認します。
+- パスワード単独では 1 回の推測が全員を対象にするため、人数が増えるほど危険が増します。制限は全端末・発行を含め合計 60 秒で 30 回、連続で約 43,200 回/日です。推測回数の推定は安全保証ではありません。8 文字は下限です。使い回さず 16 文字以上のランダム値を推奨します。集中アクセス時は正規利用者も一時的に制限されます。
+- MP3（320 kbps 推奨）、WAV、M4A が対象です。1 ファイル 50 MB、合計 1 GB、80% で警告します。アップロード中の予約を含むアプリ専用の容量です。空の予約は 1 時間で容量計算から外れます。通信中断後は AUDIO LAB で送信確認または削除を選びます。削除は投稿者のみです。メタデータ、提出、評価、添削は残ります。
+- 波形は実音源から 512 区間のピークを取得します。端末で分割デコードできず、8 分または 20 MB を超える場合などはメモリ保護のため標準プレイヤーだけを使います。署名 URL の期限は再生 2 時間、保存 2 分です。URL を第三者に共有しないでください。期限切れ時は開き直します。
 
 ## 検証と公開
 
-PR の Actions が Node 24 で npm ci → npm run build → npm test を実行します。クラウド開発時は同じ手順と npm run dev を使用できます。テストは PGlite 上の簡易 Auth・Storage スキーマと Chromium の模擬 API を使い、本番には接続しません。実機 Safari、実際の Supabase と GitHub Pages は別途確認が必要です。
+Actions は Node 24 で npm ci → npm run build → npm test を実行します。PGlite の模擬 Auth・Storage と Chromium の模擬 API で検証します。Linux Chromium の短い試験音源では MP3、WAV、M4A、AAC、FLAC が再生可、AIFF は非対応でした。単体 AAC・FLAC・AIFF はアップロード前に対象形式へ変換してください。
 
-管理者承認後に限り、マージ後に GitHub Settings → Pages → Source で GitHub Actions を選択します。Actions → Validate and publish Pages → Run workflow で main と公開チェックを選んだ場合のみ配信します。PR とマージでは自動公開しません。Vite は相対パスとハッシュ付きアセットを生成します。GitHub Free の Pages は公開リポジトリが前提です。非公開の場合は公開範囲を変更せず管理者に確認してください。
+マージ前に実際の Edge Function からの漏洩照会、両者のログイン、未認証・担当外アカウントの API 拒否、Storage の送信・署名・削除、2 端末の同期、iPhone Safari と実際の Free 枠を確認します。SQL Editor の管理者実行では RLS 検証になりません。クラウドから Supabase と漏洩照合先への接続は HTTP 403 で未検証です。
+
+管理者承認までマージ・公開を保留します。承認後は GitHub Settings → Pages → Source で GitHub Actions を選び、Actions → Validate and publish Pages → Run workflow で main と公開チェックを選んだ場合に限り配信します。PR・マージでは自動公開しません。

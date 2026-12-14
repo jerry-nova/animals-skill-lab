@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#0b0c0f">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://qqxrmxerftfspgyrhosp.supabase.co; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://qqxrmxerftfspgyrhosp.supabase.co; media-src 'self' blob: https://qqxrmxerftfspgyrhosp.supabase.co; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>ANIMALS — SKILL LAB</title>
 <link rel="stylesheet" href="./src/style.css">
 </head>
@@ -21,7 +21,7 @@
 <div id="login" hidden>
 <p>個別のアクセスパスワードでログイン</p>
 <form>
-<label>アクセスパスワード<input name="code" autocapitalize="none" spellcheck="false" maxlength="48" type="password" autocomplete="current-password" required placeholder="••••••••"></label>
+<label>アクセスパスワード<input name="code" autocapitalize="none" spellcheck="false" minlength="8" maxlength="256" type="password" autocomplete="current-password" required placeholder="8〜128文字"></label>
 <button>ログイン <span>→</span></button>
 </form>
 </div>
@@ -30,6 +30,14 @@
 <button hidden id="logout">ログアウト</button>
 </section>
 </main>
+<div id="lab" hidden>
+<div id="toolbar"></div>
+<nav aria-label="メニュー"></nav>
+<div id="sync" role="status"></div>
+<div id="screen"></div>
+<aside id="player" hidden></aside>
+</div>
+<dialog id="editor"></dialog>
 <footer>ANIMALS &nbsp; / &nbsp; DJ TRAINING <span>V1.0</span></footer>
 <script type="module" src="./src/main.js"></script>
 </body></html>
