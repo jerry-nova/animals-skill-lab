@@ -1,4 +1,4 @@
--- Authentication > Users の User UID に置換。表示名と照合して一度だけ実行。
+-- lab-login の発行結果にある UID を照合し、初回のみ置換して実行。
 do $$
 declare
  j uuid := 'JERRY_USER_UID';

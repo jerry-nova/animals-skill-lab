@@ -42,11 +42,14 @@ form.onsubmit = async event => {
   button.disabled = true
   status.textContent = '認証中…'
   try {
-    const { error } = await db.auth.signInWithPassword(Object.fromEntries(new FormData(form)))
-    if (error) throw error
+    const code = form.elements.code.value
     form.reset()
+    const { data, error } = await db.functions.invoke('lab-login', { body: { code } })
+    if (error || !data?.access_token || !data.refresh_token) throw new Error()
+    const result = await db.auth.setSession(data)
+    if (result.error || !result.data.session) throw new Error()
   } catch {
-    status.textContent = 'ログインできません。入力内容と通信状態をご確認ください。'
+    status.textContent = 'ログインできません。入力内容と通信状態を確認し、しばらく待って再試行してください。'
   } finally {
     button.disabled = false
   }

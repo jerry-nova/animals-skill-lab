@@ -8,7 +8,7 @@ test('PostgreSQL: row isolation, immutable ratings, coach permissions and privat
   t.after(() => db.close())
   const [admin, student, stranger, pair, audio] = [1,2,3,4,5].map(n=>'00000000-0000-4000-8000-00000000000'+n)
   await db.exec(`
-    create role anon; create role authenticated;
+    create role service_role; create role anon; create role authenticated;
     create schema auth; create schema storage;
     create table auth.users(id uuid primary key);
     create function auth.uid() returns uuid language sql as $$ select current_setting('app.uid')::uuid $$;
@@ -31,9 +31,22 @@ test('PostgreSQL: row isolation, immutable ratings, coach permissions and privat
   const count = async (table,n) => assert.equal((await db.query('select * from '+table)).rows.length,n,table)
   const denied = sql => assert.rejects(db.exec(sql),{code:'42501'})
   const login = id => db.exec("set role authenticated; set app.uid='"+id+"'")
+  await db.exec('reset role')
+  const migration = await readFile('supabase/migrations/002_login_limit.sql','utf8')
+  await db.exec(migration)
+  await db.exec(migration)
+  await db.exec('set role service_role')
+  const allowed = async () => (await db.query('select lab_take_attempt() as ok')).rows[0].ok
+  for(let i=0;i<30;i++) assert.equal(await allowed(),true)
+  assert.equal(await allowed(),false)
+  await db.exec("reset role; update lab_private.login_window set started=now()-interval '61 seconds'; set role service_role")
+  assert.equal(await allowed(),true)
+  await db.exec('set role anon')
+  await denied('select lab_take_attempt()')
   await denied('select * from profiles')
   await count('storage.objects',0)
   await login(student)
+  await denied('select lab_take_attempt()')
   await count('skills',10)
   await count('storage.objects',1)
   await denied("update profiles set role='admin'")
