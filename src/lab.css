@@ -281,3 +281,153 @@ output {
   margin-left: auto;
   flex: none;
 }
+
+.stage-now h2 {
+  margin: 4px 0 16px;
+  font-size: clamp(19px, 4vw, 25px);
+  line-height: 1.25;
+}
+.totals {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.totals > div {
+  padding: 12px;
+  background: #101218;
+  border-radius: 10px;
+}
+.totals time {
+  float: right;
+}
+#lab .totals strong {
+  font: bold 30px monospace;
+  margin-top: 8px;
+}
+.totals meter,
+.course meter {
+  margin: 4px 0 0;
+}
+.course {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 64px;
+  gap: 10px;
+  align-items: center;
+  padding: 12px 6px;
+  border-top: 1px solid #30343b;
+  font-weight: bold;
+}
+.course > div:last-child {
+  text-align: right;
+  font: 13px monospace;
+}
+.course.locked {
+  color: #abb3c4;
+}
+.course[aria-current],
+.targets h4,
+#screen article > h4 {
+  color: var(--led);
+}
+.targets h4 {
+  overflow-wrap: anywhere;
+}
+
+.stage-group {
+  border-bottom: 1px solid #30343b;
+}
+.stage-group > summary {
+  cursor: pointer;
+  padding: 16px 0;
+  font-weight: bold;
+}
+.stage-group[open] > summary {
+  color: var(--led);
+}
+
+.branch {
+  padding-block: 10px;
+  border-top: 1px solid #30343b;
+}
+.skill-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+.skill-controls > span {
+  grid-column: 1;
+  grid-row: 1;
+  font-weight: bold;
+}
+.skill-controls > div {
+  grid-column: 2;
+  grid-row: 1;
+}
+.branch > small {
+  display: block;
+  color: #b2baca;
+  font-size: 11px;
+}
+.skill-history {
+  border: 1px solid #30343b;
+  border-radius: 9px;
+  background: #101218;
+  margin: 4px 0 10px;
+  grid-column: 1/-1;
+  min-width: 0;
+}
+.skill-history > summary,
+.full-comment > summary {
+  cursor: pointer;
+  color: #bcc5d4;
+  min-height: 44px;
+  padding: 11px 12px;
+  font-size: 13px;
+}
+.skill-history[open] > summary,
+.full-comment[open] > summary {
+  color: var(--led);
+}
+.history-list {
+  background: #0e1015;
+  border-radius: 9px;
+  padding: 0 12px;
+}
+.rating-entry {
+  padding: 10px 0;
+  border-top: 1px solid #30343b;
+}
+.rating-entry > div {
+  display: flex;
+  gap: 4px 10px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  font-weight: bold;
+}
+.rating-entry time {
+  font-weight: 400;
+}
+#lab .rating-entry p {
+  margin: 5px 0 0;
+  color: #d7dbe3;
+  overflow-wrap: anywhere;
+}
+#lab .history-list button {
+  min-height: 44px;
+  width: 100%;
+  justify-content: center;
+}
+@media (max-width: 600px) {
+  .branch {
+    padding-block: 8px 0;
+  }
+  .skill-controls > span {
+    font-size: 13px;
+  }
+  #lab .skill-controls button {
+    padding: 8px;
+    min-height: 44px;
+  }
+}

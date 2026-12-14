@@ -1,5 +1,5 @@
-import { unlockedSkills, levelNames, levelOf } from './levels.js'
-import { view, esc, when, btn, marks, kinds } from './views.js'
+import { curriculum, levelNames, levelOf } from './levels.js'
+import { bindHistories, view, esc, when, btn, marks, kinds } from './views.js'
 import { inspect, upload, draw, pathOf, clock } from './audio.js'
 import './lab.css'
 
@@ -17,18 +17,6 @@ const tables = [
   'comments',
   'notifications',
 ]
-const jp = {
-  'BPM MATCH': 'BPM合わせ',
-  'BEAT MATCH': '拍合わせ',
-  'PHRASE MATCH': 'フレーズ合わせ',
-  'GAIN CONTROL': '音量調整',
-  'EQ MIX': 'EQミックス',
-  'FADER CONTROL': 'フェーダー操作',
-  'CUE POINT': 'CUEポイント設定',
-  'LONG MIX': 'ロングミックス（16〜32小節）',
-  'SHORT MIX': 'ショートミックス（4〜8小節）',
-  'QUICK MIX': 'クイックミックス',
-}
 const pages = ['HOME', 'SKILLS', 'MISSION', 'AUDIO LAB']
 async function result(request) {
   const { data, error } = await request
@@ -119,6 +107,7 @@ export function mount(db, me) {
       .map((p) => `<button data-act="page" data-id="${p}" aria-pressed="${page === p}">${p}</button>`)
       .join('')
     screen.innerHTML = view(d, team, me, page)
+    if (page === 'SKILLS') bindHistories(screen, d.ratings, team)
     if (playing) {
       if (!d.audio.some((a) => a.id === playing.id && !a.deleted_at)) closePlayer()
       else comments()
@@ -136,6 +125,12 @@ export function mount(db, me) {
       const values = await Promise.all([...tables.map((t) => rows(db, t)), rpc('usage')])
       if (disposed() || id !== serial || (!force && editor.open)) return
       const next = Object.fromEntries([...tables, 'usage'].map((t, i) => [t, values[i]]))
+      if (next.pairs.length && next.skills.filter((s) => s.curriculum_no != null).length !== 89) {
+        notice(
+          '固定カリキュラムを確認できません。管理者は 007_curriculum.sql の適用状況をご確認ください。',
+        )
+        return
+      }
       if (force || JSON.stringify(next) !== JSON.stringify(all)) {
         all = next
         team = all.pairs.find((t) => t.id === team?.id) || all.pairs[0]
@@ -291,7 +286,8 @@ export function mount(db, me) {
     const track = d.audio.find((a) => a.id === id)
     const note = d.comments.find((c) => c.id === id)
     const audio = player.querySelector('audio')
-    const visible = unlockedSkills(d, team)
+    const { groups } = curriculum(d, team)
+    const visible = groups.flatMap((g) => g.skills)
 
     const available = visible.map((s) => [s.id, s.name])
     switch (action) {
@@ -314,6 +310,7 @@ export function mount(db, me) {
         )
       case 'skill': {
         const skill = visible.find((s) => s.id === id)
+        if (skill?.curriculum_no) throw Error('固定項目は変更できません。')
         if (id && !skill) throw Error('未解放のスキルです。')
         const hiddenParent = skill?.parent && !visible.some((s) => s.id === skill.parent)
         return dialog(
@@ -377,11 +374,18 @@ export function mount(db, me) {
           field('タイトル', 'name', m?.title) +
             area('説明', m?.description || '', true) +
             '<fieldset class="targets"><legend>対象スキル（複数選択可）</legend>' +
-            visible
-              .map((s) => {
-                const checked = m && d.mission_skills.some((t) => t.mission === id && t.skill === s.id)
-                return `<label><input type="checkbox" name="targets" value="${esc(s.id)}" ${checked ? 'checked' : ''}>${esc(Object.hasOwn(jp, s.name) ? jp[s.name] : s.name)}<small>${levelNames[levelOf(s) - 1]}</small></label>`
-              })
+            groups
+              .map(
+                (g) =>
+                  `<h4>${g.level} · ${g.code}　${g.title}</h4>` +
+                  g.skills
+                    .map((s) => {
+                      const checked =
+                        m && d.mission_skills.some((t) => t.mission === id && t.skill === s.id)
+                      return `<label><input type="checkbox" name="targets" value="${esc(s.id)}" ${checked ? 'checked' : ''}>${esc(s.label_ja ?? s.name)}</label>`
+                    })
+                    .join(''),
+              )
               .join('') +
             '</fieldset>' +
             field(

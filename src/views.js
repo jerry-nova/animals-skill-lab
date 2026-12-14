@@ -1,4 +1,4 @@
-import { unlockedSkills, levelOf, levelNames } from './levels.js'
+import { curriculum } from './levels.js'
 import { clock } from './audio.js'
 export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';')
 export const when = (v) =>
@@ -12,6 +12,55 @@ const panel = (title, body) => `<article><h3>${title}</h3>${body || '<p>まだ�
 const mark = (r) => marks[r?.score] ?? '未評価'
 const row = (text, action = '') => `<div class="row"><div>${text}</div>${action}</div>`
 const pct = (n, total) => (total ? Math.round((n * 100) / total) : 0)
+
+function ratingEntry(r, label, coach) {
+  const comment = r.body ? `<p>${esc(r.body)}</p>` : ''
+  const long = r.body && (r.body.length > 120 || r.body.split('\n').length > 4)
+  return `<div class="rating-entry">
+    <div><span class="${coach ? 'blue' : 'pink'}">${label}　${mark(r)}</span>
+    <time datetime="${esc(r.created_at)}">${when(r.created_at)}</time></div>
+    ${long ? `<details class="full-comment"><summary>コメントを読む</summary>${comment}</details>` : comment}</div>`
+}
+
+const newestFirst = (a, b) => b.created_at.localeCompare(a.created_at) || a.id.localeCompare(b.id)
+
+// 履歴を開いたスキルだけ描画する。
+export function bindHistories(screen, ratings, team) {
+  const bySkill = new Map()
+  for (const rating of ratings) {
+    if (rating.pair_id !== team.id) continue
+    if (!bySkill.has(rating.skill)) bySkill.set(rating.skill, [])
+    bySkill.get(rating.skill).push(rating)
+  }
+  for (const details of screen.querySelectorAll('.skill-history')) {
+    const entries = (bySkill.get(details.dataset.skill) ?? []).sort(newestFirst)
+    details.querySelector('summary').append('（' + entries.length + '件）')
+    const records = details.querySelector('.history-list')
+    let offset = 0
+    function more() {
+      const batch = entries.slice(offset, offset + 5)
+      const html = batch
+        .map((r) => {
+          const coach = r.author === team.coach
+          return ratingEntry(r, coach ? '講師評価' : '自己評価', coach)
+        })
+        .join('')
+      offset += batch.length
+      records.querySelector('button')?.remove()
+      records.insertAdjacentHTML('beforeend', html || '<p>まだ評価がありません</p>')
+      if (offset < entries.length) {
+        const button = document.createElement('button')
+        button.type = 'button'
+        button.textContent = '以前の評価を表示（残り' + (entries.length - offset) + '件）'
+        button.onclick = more
+        records.append(button)
+      }
+    }
+    details.ontoggle = () => {
+      if (details.open && !records.childElementCount) more()
+    }
+  }
+}
 
 function radar(skills, latest, team) {
   const n = skills.length
@@ -40,19 +89,16 @@ function radar(skills, latest, team) {
 
 export function view(d, team, me, page) {
   const coach = me === team.coach
-  const visible = unlockedSkills(d, team)
+  const { groups, current, courses, latest, requiredDone, extraDone } = curriculum(d, team)
+  const visible = groups.flatMap((g) => g.skills)
   const ids = new Set(visible.map((s) => s.id))
-  const ratings = d.ratings.filter((r) => ids.has(r.skill) && r.pair_id === team.id)
   const name = (id) => esc(d.profiles.find((p) => p.id === id)?.name)
-  const skill = (id) => esc(d.skills.find((s) => s.id === id)?.name)
-  const latest = (id, user) => ratings.find((r) => r.skill === id && r.author === user)
-  const learned = (id) => visible.filter((s) => latest(s.id, id)?.score === 3).length
+  const skill = (id) => {
+    const item = d.skills.find((s) => s.id === id)
+    return esc(item?.label_ja ?? item?.name)
+  }
   const comparison = (s) =>
     `<span class="pink">${mark(latest(s.id, team.student))}</span> / <span class="blue">${mark(latest(s.id, team.coach))}</span>`
-  const history = (r) =>
-    row(
-      `<b>${mark(r)}</b>　${skill(r.skill)}<p>${esc(r.body)}</p><time>${name(r.author)} · ${when(r.created_at)}</time>`,
-    )
   const track = (a) =>
     row(
       `<strong>${esc(a.title)}</strong><time>${kinds[a.kind]} · ${name(a.owner_id)} · ${when(a.created_at)}</time>
@@ -79,24 +125,43 @@ export function view(d, team, me, page) {
   )
   const legend = '<span class="pink">● 自己評価</span>　<span class="blue">● 講師評価</span>'
   if (page === 'HOME') {
-    const feedback = [
-      ...ratings.filter((r) => r.author === team.coach),
-      ...d.comments.filter((c) => c.author === team.coach),
-      ...d.reviews,
-    ]
-      .filter((r) => r.body)
-      .sort((a, b) => b.created_at.localeCompare(a.created_at))[0]
+    const feedback = d.ratings
+      .filter((r) => r.pair_id === team.id && ids.has(r.skill) && r.author === team.coach)
+      .sort(newestFirst)
+      .slice(0, 3)
+      .map((r) => ratingEntry(r, skill(r.skill), true))
+      .join('')
     return `<div class="columns"><div>${panel(
-      'SKILL OVERVIEW',
-      `
-      <div class="metric">${pct(learned(team.coach), visible.length)}% <time>講師判定 ◎　${learned(team.coach)} / ${visible.length}</time></div>
-      ${legend}　自己習得 ${learned(team.student)} 件
-      ${radar(visible, latest, team)}
-      ${visible.map((s, i) => row(i + 1 + '　' + esc(s.name), comparison(s))).join('')}`,
+      extraDone === 29 && requiredDone === 60 ? 'ALL COMPLETE' : 'CURRENT STAGE',
+      `<div class="stage-now"><b>${current.level} · ${current.code}</b><h2>${current.title}</h2></div>
+      <div class="totals">${[
+        ['必修', requiredDone, 60],
+        ['番外編', extraDone, 29],
+      ]
+        .map(
+          ([label, n, total]) =>
+            `<div>${label} <time>${n} / ${total}</time><strong>${pct(n, total)}%</strong><meter aria-label="${label}習得数" value="${n}" max="${total}"></meter></div>`,
+        )
+        .join('')}</div>
+      ${legend}
+      ${radar(current.skills, latest, team)}
+      ${current.skills.map((s, i) => row(i + 1 + '　' + esc(s.label_ja), comparison(s))).join('')}`,
+    )}
+    ${panel('COACH FEEDBACK', feedback)}
+    ${panel(
+      'STAGE PROGRESS',
+      courses
+        .map(
+          (
+            c,
+          ) => `<div class="course ${c.open ? '' : 'locked'}" ${c === current ? 'aria-current="step"' : ''}>
+      <div><time>${c.level} · ${c.code} ${c.open ? '' : '· ロック中'}</time><br>${c.title}</div>
+      <div>${c.done} / ${c.size}<meter aria-label="${c.code}" value="${c.done}" max="${c.size}"></meter></div></div>`,
+        )
+        .join(''),
     )}
       ${usage}</div><div>
       ${panel('MISSION　未提出 ' + todo.length, active.map((m) => row(esc(m.title) + '<br><time>' + when(m.due_at) + '</time>', btn('missions', m.status))).join(''))}
-      ${panel('COACH FEEDBACK', feedback ? esc(feedback.body) + '<p>' + when(feedback.created_at) + '</p>' : '')}
       ${panel('INBOX', d.notifications.map((n) => row(esc(n.body) + '<br><time>' + when(n.created_at) + '</time>', n.read_at ? '<span>既読</span>' : btn('read', '既読にする', n.id))).join(''))}
       ${panel(
         'RECENT AUDIO',
@@ -106,47 +171,46 @@ export function view(d, team, me, page) {
           .map(track)
           .join(''),
       )}
-      ${panel('GROWTH', ratings.slice(0, 5).map(history).join(''))}</div></div>`
+      </div></div>`
   }
   if (page === 'SKILLS') {
     const admin = d.profiles.find((p) => p.id === me)?.role === 'admin'
     const visited = new Set()
-    function branch(s) {
+    function branch(s, group) {
       if (visited.has(s.id)) return ''
       visited.add(s.id)
-      const children = visible
-        .filter((c) => c.parent === s.id && levelOf(c) === levelOf(s))
-        .map(branch)
+      const children = group
+        .filter((c) => c.parent === s.id)
+        .map((child) => branch(child, group))
         .join('')
-      return `<div class="branch">${row(
-        `<strong>${esc(s.name)}</strong><p>${esc(s.description)}</p>${comparison(s)}`,
-        '<div>' +
-          btn('rate', coach ? '講師評価' : '自己評価', s.id) +
-          (admin ? btn('skill', '編集', s.id) : '') +
-          '</div>',
-      )}
+      return `<div class="branch">
+        <strong>${esc(s.label_ja ?? s.name)}</strong>${s.label_ja && s.label_ja !== s.name ? `<small>${esc(s.name)}</small>` : ''}<p>${esc(s.description)}</p>
+        <div class="skill-controls">
+          <span>${comparison(s)}</span>
+          <div>${btn('rate', coach ? '講師評価' : '自己評価', s.id)}
+          ${admin && s.curriculum_no == null ? btn('skill', '編集', s.id) : ''}</div>
+          <details class="skill-history" data-skill="${esc(s.id)}">
+            <summary aria-label="${esc(s.name)}の評価履歴">評価履歴</summary>
+            <div class="history-list"></div>
+          </details>
+        </div>
         ${children}</div>`
     }
-    return (
-      panel(
-        'SKILL TREE',
-        legend +
-          '<p>◎ 習得済み　○ 概ねできる　△ 練習が必要　× 未習得</p>' +
-          (admin ? btn('skill', '＋ スキル追加') : '') +
-          levelNames
-            .map((label, i) => {
-              const group = visible.filter((s) => levelOf(s) === i + 1)
-              return group.length
-                ? '<h4>' +
-                    label +
-                    '</h4>' +
-                    [...group.filter((s) => !group.some((p) => p.id === s.parent)), ...group]
-                      .map(branch)
-                      .join('')
-                : ''
-            })
-            .join(''),
-      ) + panel('GROWTH HISTORY', ratings.map(history).join(''))
+    return panel(
+      'SKILL TREE',
+      legend +
+        '<p>◎ 習得済み　○ 概ねできる　△ 練習が必要　× 未習得</p>' +
+        (admin ? btn('skill', '＋ スキル追加') : '') +
+        groups
+          .map(
+            ({ code, title, skills: group, level }) =>
+              `<details class="stage-group" ${current.code === code || code === '追加' ? 'open' : ''}><summary>${level} · ${code}　${title}</summary>` +
+              [...group.filter((s) => !group.some((p) => p.id === s.parent)), ...group]
+                .map((s) => branch(s, group))
+                .join('') +
+              '</details>',
+          )
+          .join(''),
     )
   }
   if (page === 'MISSION')
