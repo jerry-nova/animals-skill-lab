@@ -48,7 +48,7 @@ const field = (label, name, value = '', extra = 'required') =>
 const area = (label = 'コメント', value = '', required = false) =>
   `<label>${label}<textarea maxlength="4000" name="body" ${required ? 'required' : ''}>${esc(value)}</textarea></label>`
 const select = (label, name, options, value = '', extra = '') =>
-  `<label>${label}<select name="${name}" ${extra}>${options.map(([k, v]) => `<option value="${esc(k)}" ${k === value ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>`
+  `<label>${label}<select name="${name}" ${extra}>${options.map(([k, v]) => `<option value="${esc(k)}" ${(Array.isArray(value) ? value.includes(k) : k === value) ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>`
 
 export function mount(db, me) {
   const lab = $('#lab'),
@@ -195,7 +195,7 @@ export function mount(db, me) {
           'mission',
           id
             ? [[id, d.missions.find((m) => m.id === id).title]]
-            : [['', 'なし'], ...d.missions.map((m) => [m.id, m.title])],
+            : [['', 'なし'], ...d.missions.filter((m) => !m.archived_at).map((m) => [m.id, m.title])],
         ) +
         field(
           '音源 • 最大 50 MB / MP3 320kbps 推奨',
@@ -325,24 +325,34 @@ export function mount(db, me) {
           },
         )
       }
-      case 'new':
+      case 'remove-mission': {
+        const m = d.missions.find((m) => m.id === id)
+        if (!m || !confirm('課題「' + m.title + '」を削除しますか？ 音源・提出履歴がある場合はアーカイブします。')) return
+        await rpc('remove_mission', { target: id })
+        break
+      }
+      case 'edit-mission':
+      case 'new': {
+        const m = action === 'edit-mission' ? d.missions.find((m) => m.id === id) : null
+        const local = m?.due_at ? new Date(new Date(m.due_at).getTime() - new Date(m.due_at).getTimezoneOffset()*60000).toISOString().slice(0,16) : ''
         return dialog(
-          'NEW MISSION',
-          field('タイトル', 'name') +
-            area('説明', '', true) +
-            select('対象スキル', 'targets', skills, '', 'multiple required') +
-            field('難易度 1〜5', 'level_no', '1', 'required type="number" min="1" max="5"') +
-            field('提出期限', 'deadline', '', 'type="datetime-local"'),
+          m ? 'EDIT MISSION' : 'NEW MISSION',
+          field('タイトル', 'name', m?.title) +
+            area('説明', m?.description || '', true) +
+            select('対象スキル', 'targets', skills, m ? d.mission_skills.filter(t => t.mission === id).map(t => t.skill) : '', 'multiple required') +
+            field('難易度 1〜5', 'level_no', String(m?.difficulty || 1), 'required type="number" min="1" max="5"') +
+            field('提出期限', 'deadline', local, 'type="datetime-local"'),
           (v, data) =>
-            rpc('assign', {
+            rpc(m ? 'edit_mission' : 'assign', {
               name: v.name,
               notes: v.body,
               targets: data.getAll('targets'),
               level_no: Number(v.level_no),
               deadline: v.deadline ? new Date(v.deadline).toISOString() : null,
-              team: team.id,
+              ...(m ? { target: id } : { team: team.id }),
             }),
         )
+      }
       case 'review':
         return dialog(
           'REVIEW',
