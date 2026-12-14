@@ -1,3 +1,14 @@
+// Remove tracking parameters without reloading or altering other URL state.
+const cleanUrl = new URL(window.location.href);
+let trackingRemoved = false;
+for (const key of [...cleanUrl.searchParams.keys()]) {
+  if (/^utm_/i.test(key)) {
+    cleanUrl.searchParams.delete(key);
+    trackingRemoved = true;
+  }
+}
+if (trackingRemoved) window.history.replaceState(window.history.state, '', cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
+
 import { mount } from './lab.js'
 import { createClient } from '@supabase/supabase-js'
 
