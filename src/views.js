@@ -81,13 +81,10 @@ export function view(d, team, me, page) {
   )
   const legend = '<span class="pink">● 自己評価</span>　<span class="blue">● 講師評価</span>'
   if (page === 'HOME') {
-    const feedback = [
-      ...ratings.filter((r) => r.author === team.coach),
-      ...d.comments.filter((c) => c.author === team.coach),
-      ...d.reviews,
-    ]
-      .filter((r) => r.body)
-      .sort((a, b) => b.created_at.localeCompare(a.created_at))[0]
+    const feedback = ratings
+      .filter((r) => r.author === team.coach)
+      .sort((a, b) => b.created_at.localeCompare(a.created_at) || a.id.localeCompare(b.id))
+      .slice(0, 3)
     return `<div class="columns"><div>${panel(
       extraDone === 29 && requiredDone === 60 ? 'ALL COMPLETE' : 'CURRENT STAGE',
       `<div class="stage-now"><b>${current.level} · ${current.code}</b><h2>${current.title}</h2></div>
@@ -118,7 +115,7 @@ export function view(d, team, me, page) {
     )}
       ${usage}</div><div>
       ${panel('MISSION　未提出 ' + todo.length, active.map((m) => row(esc(m.title) + '<br><time>' + when(m.due_at) + '</time>', btn('missions', m.status))).join(''))}
-      ${panel('COACH FEEDBACK', feedback ? esc(feedback.body) + '<p>' + when(feedback.created_at) + '</p>' : '')}
+      ${panel('COACH FEEDBACK', feedback.map(history).join(''))}
       ${panel('INBOX', d.notifications.map((n) => row(esc(n.body) + '<br><time>' + when(n.created_at) + '</time>', n.read_at ? '<span>既読</span>' : btn('read', '既読にする', n.id))).join(''))}
       ${panel(
         'RECENT AUDIO',
@@ -128,7 +125,7 @@ export function view(d, team, me, page) {
           .map(track)
           .join(''),
       )}
-      ${panel('GROWTH', ratings.slice(0, 5).map(history).join(''))}</div></div>`
+      </div></div>`
   }
   if (page === 'SKILLS') {
     const admin = d.profiles.find((p) => p.id === me)?.role === 'admin'
@@ -140,13 +137,17 @@ export function view(d, team, me, page) {
         .filter((c) => c.parent === s.id)
         .map((child) => branch(child, group))
         .join('')
+      const entries = ratings
+        .filter((r) => r.skill === s.id)
+        .sort((a, b) => b.created_at.localeCompare(a.created_at) || a.id.localeCompare(b.id))
       return `<div class="branch">${row(
-        `<strong>${esc(s.name)}</strong><p>${esc(s.description)}</p>${comparison(s)}`,
+        `<strong>${esc(s.label_ja ?? s.name)}</strong><small>${esc(s.name)}</small><p>${esc(s.description)}</p>${comparison(s)}`,
         '<div>' +
           btn('rate', coach ? '講師評価' : '自己評価', s.id) +
           (admin && s.curriculum_no == null ? btn('skill', '編集', s.id) : '') +
           '</div>',
       )}
+        <details class="skill-history"><summary>評価履歴（${entries.length}件）</summary><div class="history-list">${entries.map(history).join('') || '<p>評価履歴はまだありません</p>'}</div></details>
         ${children}</div>`
     }
     return (
@@ -165,7 +166,7 @@ export function view(d, team, me, page) {
                 '</details>',
             )
             .join(''),
-      ) + panel('GROWTH HISTORY', ratings.map(history).join(''))
+      )
     )
   }
   if (page === 'MISSION')
