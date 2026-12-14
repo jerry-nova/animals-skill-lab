@@ -1,0 +1,258 @@
+body[data-role] main {
+  display: block;
+  padding: 16px 0 0;
+  margin: 0 auto;
+}
+body[data-role] main :is(.deck, h1, small) {
+  display: none;
+}
+body[data-role] section {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 10px;
+}
+body[data-role] section h2 {
+  margin: 0;
+  font-size: 22px;
+}
+#role {
+  margin: 3px 0;
+  color: var(--led);
+  font-size: 12px;
+}
+#logout,
+#lab button,
+dialog button {
+  width: auto;
+  display: inline-flex;
+  font-size: 13px;
+  padding: 11px 13px;
+  min-height: 42px;
+  margin: 4px 4px 4px 0;
+}
+#logout {
+  margin-left: auto;
+}
+#lab {
+  width: min(100%, 1080px);
+  margin: 0 auto auto;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.65;
+}
+#lab button,
+#logout,
+dialog button[type='button'] {
+  background: #242831;
+  color: #eef2fc;
+  border: 1px solid #363b46;
+}
+#lab button:hover,
+#lab button:focus-visible {
+  border-color: var(--led);
+}
+#lab button[aria-pressed='true'],
+#lab button:is([data-act='new'], [data-act='upload'], [data-act='submit'], [data-act='comment']) {
+  color: #07090e;
+  background: var(--led);
+}
+#lab nav {
+  display: flex;
+  position: sticky;
+  top: 0;
+  background: #0b0c0ff5;
+  padding: 10px 0;
+  z-index: 2;
+}
+#lab nav button {
+  flex: 1;
+  justify-content: center;
+  font: bold 12px monospace;
+  white-space: nowrap;
+  letter-spacing: 0.06em;
+}
+#toolbar label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #abb3c4;
+  margin: 10px 0;
+}
+#toolbar select {
+  width: auto;
+  max-width: 70%;
+  padding: 7px;
+}
+article,
+aside,
+dialog {
+  border-radius: 15px;
+  border: 1px solid #30343e;
+  background: linear-gradient(145deg, #1a1d24, #121418);
+  padding: 20px;
+  margin: 14px 0;
+  color: #f2f5fa;
+}
+h3 {
+  font-size: 16px;
+  margin: 0 0 14px;
+  letter-spacing: 0.06em;
+}
+h3:before {
+  content: '';
+  display: inline-block;
+  width: 5px;
+  height: 13px;
+  background: var(--led);
+  margin-right: 9px;
+  border-radius: 3px;
+  box-shadow: 0 0 12px color-mix(in srgb, var(--led), transparent 60%);
+}
+#lab strong {
+  display: block;
+  font: 700 15px Arial;
+  letter-spacing: 0.02em;
+}
+#lab p {
+  white-space: pre-wrap;
+  margin: 4px 0;
+}
+#lab time,
+.note {
+  font-size: 12px;
+  color: #b2baca;
+}
+.note p {
+  color: white;
+}
+.row,
+.note {
+  border-top: 1px solid #30343b;
+  padding: 12px 0;
+}
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.row > div {
+  min-width: 0;
+}
+.branch {
+  padding-left: 10px;
+  border-left: 2px solid #49505e;
+}
+.branch .branch {
+  border-color: var(--led);
+}
+.pink {
+  color: #ff86c6;
+}
+.blue {
+  color: #7cbcff;
+}
+.metric {
+  font: bold 42px Arial;
+  color: var(--led);
+  margin-bottom: 12px;
+}
+.radar {
+  display: block;
+  width: min(100%, 370px);
+  margin: auto;
+}
+meter,
+progress,
+audio {
+  display: block;
+  width: 100%;
+  margin: 12px 0;
+  accent-color: var(--led);
+}
+#lab .warn,
+dialog [role='alert'],
+#sync {
+  color: #ffc584;
+}
+dialog {
+  margin: auto;
+  width: min(92vw, 480px);
+  max-height: 90svh;
+}
+dialog::backdrop {
+  background: #030508cf;
+}
+textarea,
+select {
+  display: block;
+  width: 100%;
+  border: 1px solid #40444f;
+  padding: 12px;
+  background: #0d1016;
+  color: white;
+  border-radius: 8px;
+  font: 16px Arial;
+  color-scheme: dark;
+}
+textarea {
+  min-height: 100px;
+}
+aside {
+  scroll-margin-top: 72px;
+}
+canvas {
+  display: block;
+  width: 100%;
+  height: 105px;
+  background: #080b11;
+  border-radius: 6px;
+  cursor: crosshair;
+  margin: 10px 0;
+  touch-action: manipulation;
+}
+output {
+  font: 16px monospace;
+}
+@media (min-width: 850px) {
+  .columns {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 18px;
+  }
+  .columns > div {
+    min-width: 0;
+  }
+}
+@media (max-width: 600px) {
+  body[data-role] {
+    padding: 0 4vw;
+  }
+  #lab nav button {
+    font-size: 11px;
+    padding: 8px 4px;
+    letter-spacing: 0;
+  }
+  article,
+  aside {
+    padding: 14px;
+  }
+  #lab button {
+    padding: 10px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  dialog[open],
+  #screen > article,
+  .columns {
+    animation: enter 0.2s ease-out;
+  }
+  @keyframes enter {
+    from {
+      opacity: 0.45;
+      transform: translateY(4px);
+    }
+  }
+}
