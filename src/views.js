@@ -1,3 +1,4 @@
+import { unlockedSkills, levelOf, levelNames } from './levels.js'
 import { clock } from './audio.js'
 export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';')
 export const when = (v) =>
@@ -39,10 +40,11 @@ function radar(skills, latest, team) {
 
 export function view(d, team, me, page) {
   const coach = me === team.coach
+  const visible = unlockedSkills(d, team)
   const name = (id) => esc(d.profiles.find((p) => p.id === id)?.name)
   const skill = (id) => esc(d.skills.find((s) => s.id === id)?.name)
   const latest = (id, user) => d.ratings.find((r) => r.skill === id && r.author === user)
-  const learned = (id) => d.skills.filter((s) => latest(s.id, id)?.score === 3).length
+  const learned = (id) => visible.filter((s) => latest(s.id, id)?.score === 3).length
   const comparison = (s) =>
     `<span class="pink">${mark(latest(s.id, team.student))}</span> / <span class="blue">${mark(latest(s.id, team.coach))}</span>`
   const history = (r) =>
@@ -85,10 +87,10 @@ export function view(d, team, me, page) {
     return `<div class="columns"><div>${panel(
       'SKILL OVERVIEW',
       `
-      <div class="metric">${pct(learned(team.coach), d.skills.length)}% <time>講師判定 ◎　${learned(team.coach)} / ${d.skills.length}</time></div>
+      <div class="metric">${pct(learned(team.coach), visible.length)}% <time>講師判定 ◎　${learned(team.coach)} / ${visible.length}</time></div>
       ${legend}　自己習得 ${learned(team.student)} 件
-      ${radar(d.skills, latest, team)}
-      ${d.skills.map((s, i) => row(i + 1 + '　' + esc(s.name), comparison(s))).join('')}`,
+      ${radar(visible, latest, team)}
+      ${visible.map((s, i) => row(i + 1 + '　' + esc(s.name), comparison(s))).join('')}`,
     )}
       ${usage}</div><div>
       ${panel('MISSION　未提出 ' + todo.length, active.map((m) => row(esc(m.title) + '<br><time>' + when(m.due_at) + '</time>', btn('missions', m.status))).join(''))}
@@ -110,8 +112,8 @@ export function view(d, team, me, page) {
     function branch(s) {
       if (visited.has(s.id)) return ''
       visited.add(s.id)
-      const children = d.skills
-        .filter((c) => c.parent === s.id)
+      const children = visible
+        .filter((c) => c.parent === s.id && levelOf(c) === levelOf(s))
         .map(branch)
         .join('')
       return `<div class="branch">${row(
@@ -129,7 +131,10 @@ export function view(d, team, me, page) {
         legend +
           '<p>◎ 習得済み　○ 概ねできる　△ 練習が必要　× 未習得</p>' +
           (admin ? btn('skill', '＋ スキル追加') : '') +
-          [...d.skills.filter((s) => !s.parent), ...d.skills].map(branch).join(''),
+          levelNames.map((label, i) => {
+            const group = visible.filter(s => levelOf(s) === i + 1)
+            return group.length ? '<h4>' + label + '</h4>' + [...group.filter(s => !group.some(p => p.id === s.parent)), ...group].map(branch).join('') : ''
+          }).join(''),
       ) + panel('GROWTH HISTORY', d.ratings.map(history).join(''))
     )
   }
