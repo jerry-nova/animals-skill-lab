@@ -17,6 +17,18 @@ const tables = [
   'comments',
   'notifications',
 ]
+const jp = {
+  'BPM MATCH': 'BPM合わせ',
+  'BEAT MATCH': '拍合わせ',
+  'PHRASE MATCH': 'フレーズ合わせ',
+  'GAIN CONTROL': '音量調整',
+  'EQ MIX': 'EQミックス',
+  'FADER CONTROL': 'フェーダー操作',
+  'CUE POINT': 'CUEポイント設定',
+  'LONG MIX': 'ロングミックス（16〜32小節）',
+  'SHORT MIX': 'ショートミックス（4〜8小節）',
+  'QUICK MIX': 'クイックミックス',
+}
 const pages = ['HOME', 'SKILLS', 'MISSION', 'AUDIO LAB']
 async function result(request) {
   const { data, error } = await request
@@ -280,8 +292,8 @@ export function mount(db, me) {
     const note = d.comments.find((c) => c.id === id)
     const audio = player.querySelector('audio')
     const visible = unlockedSkills(d, team)
-    const skills = d.skills.map((s) => [s.id, s.name])
-    const available = visible.map(s => [s.id, s.name])
+
+    const available = visible.map((s) => [s.id, s.name])
     switch (action) {
       case 'page':
       case 'missions':
@@ -289,7 +301,7 @@ export function mount(db, me) {
         render()
         return
       case 'rate':
-        if (!visible.some(s => s.id === id)) throw Error('未解放のスキルです。')
+        if (!visible.some((s) => s.id === id)) throw Error('未解放のスキルです。')
         return dialog(
           d.skills.find((s) => s.id === id).name,
           select('評価', 'score', [['', '未評価'], ...marks.map((v, i) => [String(i), v])]) + area(),
@@ -301,20 +313,29 @@ export function mount(db, me) {
             }),
         )
       case 'skill': {
-        const skill = d.skills.find((s) => s.id === id)
+        const skill = visible.find((s) => s.id === id)
+        if (id && !skill) throw Error('未解放のスキルです。')
+        const hiddenParent = skill?.parent && !visible.some((s) => s.id === skill.parent)
         return dialog(
           'SKILL',
           field('項目名', 'name', skill?.name) +
             field('説明', 'description', skill?.description) +
-            select('段階', 'level', levelNames.map((n,i) => [String(i+1),n]), String(levelOf(skill || {}))) +
             select(
-              '親スキル',
-              'parent',
-              [['', 'なし'], ...skills.filter(([k]) => k !== id)],
-              skill?.parent,
-            ),
+              '段階',
+              'level',
+              levelNames.map((n, i) => [String(i + 1), n]),
+              String(levelOf(skill || {})),
+            ) +
+            (hiddenParent
+              ? ''
+              : select(
+                  '親スキル',
+                  'parent',
+                  [['', 'なし'], ...available.filter(([k]) => k !== id)],
+                  skill?.parent,
+                )),
           (v) => {
-            v.parent ||= null
+            v.parent = hiddenParent ? skill.parent : v.parent || null
             v.level = Number(v.level)
             let parent = v.parent
             const seen = new Set([id])
@@ -326,33 +347,59 @@ export function mount(db, me) {
             return result(
               id
                 ? db.from('skills').update(v).eq('id', id)
-                : db.from('skills').insert({ ...v, position: skills.length + 1 }),
+                : db.from('skills').insert({ ...v, position: d.skills.length + 1 }),
             )
           },
         )
       }
       case 'remove-mission': {
         const m = d.missions.find((m) => m.id === id)
-        if (!m || !confirm('課題「' + m.title + '」を削除しますか？ 音源・提出履歴がある場合はアーカイブします。')) return
+        if (
+          !m ||
+          !confirm(
+            '課題「' + m.title + '」を削除しますか？ 音源・提出履歴がある場合はアーカイブします。',
+          )
+        )
+          return
         await rpc('remove_mission', { target: id })
         break
       }
       case 'edit-mission':
       case 'new': {
         const m = action === 'edit-mission' ? d.missions.find((m) => m.id === id) : null
-        const local = m?.due_at ? new Date(new Date(m.due_at).getTime() - new Date(m.due_at).getTimezoneOffset()*60000).toISOString().slice(0,16) : ''
+        const local = m?.due_at
+          ? new Date(new Date(m.due_at).getTime() - new Date(m.due_at).getTimezoneOffset() * 60000)
+              .toISOString()
+              .slice(0, 16)
+          : ''
         return dialog(
           m ? 'EDIT MISSION' : 'NEW MISSION',
           field('タイトル', 'name', m?.title) +
             area('説明', m?.description || '', true) +
-            '<fieldset><legend>対象スキル（複数選択可）</legend>' + available.map(([key, name]) => {
-              const jp = {'BPM MATCH':'BPM合わせ','BEAT MATCH':'拍合わせ','PHRASE MATCH':'フレーズ合わせ','GAIN CONTROL':'音量調整','EQ MIX':'EQミックス','FADER CONTROL':'フェーダー操作','CUE POINT':'CUEポイント設定','LONG MIX':'ロングミックス（16〜32小節）','SHORT MIX':'ショートミックス（4〜8小節）','QUICK MIX':'クイックミックス'}
-              return '<label style="display:flex;align-items:center;gap:12px;padding:8px 0"><input style="width:20px;min-width:20px;height:20px;margin:0" type="checkbox" name="targets" value="' + esc(key) + '"' + (m && d.mission_skills.some(t => t.mission === id && t.skill === key) ? ' checked' : '') + '>' + esc(jp[name] || name) + '</label>'
-            }).join('') + '</fieldset>' +
-            field('難易度 1〜5', 'level_no', String(m?.difficulty || 1), 'required type="number" min="1" max="5"') +
+            '<fieldset class="targets"><legend>対象スキル（複数選択可）</legend>' +
+            visible
+              .map((s) => {
+                const checked = m && d.mission_skills.some((t) => t.mission === id && t.skill === s.id)
+                return `<label><input type="checkbox" name="targets" value="${esc(s.id)}" ${checked ? 'checked' : ''}>${esc(Object.hasOwn(jp, s.name) ? jp[s.name] : s.name)}<small>${levelNames[levelOf(s) - 1]}</small></label>`
+              })
+              .join('') +
+            '</fieldset>' +
+            field(
+              '難易度 1〜5',
+              'level_no',
+              String(m?.difficulty || 1),
+              'required type="number" min="1" max="5"',
+            ) +
             field('提出期限', 'deadline', local, 'type="datetime-local"'),
           (v, data) => {
-            const targets = [...data.getAll('targets'), ...(m ? d.mission_skills.filter(t => t.mission === id && !visible.some(s => s.id === t.skill)).map(t => t.skill) : [])]
+            const targets = [
+              ...data.getAll('targets'),
+              ...(m
+                ? d.mission_skills
+                    .filter((t) => t.mission === id && !visible.some((s) => s.id === t.skill))
+                    .map((t) => t.skill)
+                : []),
+            ]
             if (!targets.length) throw Error('対象スキルを1つ以上選択してください。')
             return rpc(m ? 'edit_mission' : 'assign', {
               name: v.name,

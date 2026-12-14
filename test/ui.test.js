@@ -32,7 +32,12 @@ for (const [width, role] of [
         { id: coach ? team.student : team.coach, name: 'Partner' },
       ],
       pairs: [team],
-      skills: [{ id: randomUUID(), name: 'Beat', description: 'cue' }],
+      skills: ['BPM MATCH', 'EQ MIX', 'LONG MIX'].map((name, i) => ({
+        id: randomUUID(),
+        name,
+        description: 'cue',
+        level: i + 1,
+      })),
       ratings: [],
       comments: [],
       notifications: [{ id: randomUUID(), body: 'notice', created_at }],
@@ -169,15 +174,58 @@ for (const [width, role] of [
     await save()
     await page.getByText('◎', { exact: true }).first().waitFor()
     assert.equal(tables.ratings[0].score, 3)
+    assert.equal(await page.locator('[data-act=rate]').count(), coach ? 2 : 1)
+    const remote = async (key, score, body = '') => {
+      version = randomUUID()
+      tables.ratings.unshift({
+        id: randomUUID(),
+        skill: tables.skills[key].id,
+        score,
+        body,
+        pair_id: team.id,
+        author: team.coach,
+        created_at: new Date(Date.UTC(2026, 1, 1, 0, 0, tables.ratings.length)).toISOString(),
+      })
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    }
+    if (!coach) await remote(0, 3)
+    await page.getByText('中級', { exact: true }).waitFor()
+    await remote(1, 3)
+    await page.getByText('上級', { exact: true }).waitFor()
+    await remote(2, 3, '上級履歴')
+    await page.getByText('上級履歴').waitFor()
+    await tab('HOME')
+    assert.equal(await page.locator('.radar text').count(), 3)
+    await remote(0, 1)
+    await page.waitForFunction(() => document.querySelectorAll('.radar text').length === 1)
+    assert.doesNotMatch(await page.innerText('#screen'), /上級履歴|LONG MIX|EQ MIX/)
+    await tab('SKILLS')
+    assert.doesNotMatch(await page.innerText('#screen'), /上級履歴|LONG MIX|EQ MIX/)
+    if (coach) {
+      await page.locator('[data-act=skill]').last().click()
+      assert.equal(await page.inputValue('[name=level]'), '1')
+      assert.equal(await page.locator('[name=parent] option').count(), 1)
+      await page.click('dialog [data-act=cancel]')
+      await tab('MISSION')
+      await act('new')
+      assert.equal(await page.locator('[name=targets]').count(), 1)
+      await page.getByText('BPM合わせ').waitFor()
+      await page.click('dialog [data-act=cancel]')
+    }
+    await tab('SKILLS')
+    await remote(0, 3)
+    await page.getByText('上級履歴').waitFor()
+    assert.equal(await page.locator('[data-act=rate]').count(), 3)
     await tab('MISSION')
     assert.equal(await page.locator('[data-act=new]').count(), coach ? 1 : 0)
     if (coach) {
       await act('new')
       await page.fill('[name=name]', 'Test')
       await page.fill('textarea', 'practice')
-      await page.locator('[name=targets]').first().check()
+      await page.getByLabel('BPM合わせ').check()
+      await page.getByLabel('EQミックス').check()
       await save()
-      assert.deepEqual(assigned.targets, [tables.skills[0].id])
+      assert.deepEqual(assigned.targets, [tables.skills[0].id, tables.skills[1].id])
       await act('review')
       await page.fill('textarea', 'good')
       await page.selectOption('[name=passed]', 'yes')

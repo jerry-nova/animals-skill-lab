@@ -41,9 +41,11 @@ function radar(skills, latest, team) {
 export function view(d, team, me, page) {
   const coach = me === team.coach
   const visible = unlockedSkills(d, team)
+  const ids = new Set(visible.map((s) => s.id))
+  const ratings = d.ratings.filter((r) => ids.has(r.skill) && r.pair_id === team.id)
   const name = (id) => esc(d.profiles.find((p) => p.id === id)?.name)
   const skill = (id) => esc(d.skills.find((s) => s.id === id)?.name)
-  const latest = (id, user) => d.ratings.find((r) => r.skill === id && r.author === user)
+  const latest = (id, user) => ratings.find((r) => r.skill === id && r.author === user)
   const learned = (id) => visible.filter((s) => latest(s.id, id)?.score === 3).length
   const comparison = (s) =>
     `<span class="pink">${mark(latest(s.id, team.student))}</span> / <span class="blue">${mark(latest(s.id, team.coach))}</span>`
@@ -78,7 +80,7 @@ export function view(d, team, me, page) {
   const legend = '<span class="pink">● 自己評価</span>　<span class="blue">● 講師評価</span>'
   if (page === 'HOME') {
     const feedback = [
-      ...d.ratings.filter((r) => r.author === team.coach),
+      ...ratings.filter((r) => r.author === team.coach),
       ...d.comments.filter((c) => c.author === team.coach),
       ...d.reviews,
     ]
@@ -104,7 +106,7 @@ export function view(d, team, me, page) {
           .map(track)
           .join(''),
       )}
-      ${panel('GROWTH', d.ratings.slice(0, 5).map(history).join(''))}</div></div>`
+      ${panel('GROWTH', ratings.slice(0, 5).map(history).join(''))}</div></div>`
   }
   if (page === 'SKILLS') {
     const admin = d.profiles.find((p) => p.id === me)?.role === 'admin'
@@ -131,11 +133,20 @@ export function view(d, team, me, page) {
         legend +
           '<p>◎ 習得済み　○ 概ねできる　△ 練習が必要　× 未習得</p>' +
           (admin ? btn('skill', '＋ スキル追加') : '') +
-          levelNames.map((label, i) => {
-            const group = visible.filter(s => levelOf(s) === i + 1)
-            return group.length ? '<h4>' + label + '</h4>' + [...group.filter(s => !group.some(p => p.id === s.parent)), ...group].map(branch).join('') : ''
-          }).join(''),
-      ) + panel('GROWTH HISTORY', d.ratings.map(history).join(''))
+          levelNames
+            .map((label, i) => {
+              const group = visible.filter((s) => levelOf(s) === i + 1)
+              return group.length
+                ? '<h4>' +
+                    label +
+                    '</h4>' +
+                    [...group.filter((s) => !group.some((p) => p.id === s.parent)), ...group]
+                      .map(branch)
+                      .join('')
+                : ''
+            })
+            .join(''),
+      ) + panel('GROWTH HISTORY', ratings.map(history).join(''))
     )
   }
   if (page === 'MISSION')
@@ -144,16 +155,20 @@ export function view(d, team, me, page) {
       (d.missions
         .map((m) => {
           const attempts = d.submissions.filter((s) => s.mission === m.id)
-          const buttons = m.archived_at ? '' : coach
-            ? btn('edit-mission', '編集', m.id) + btn('remove-mission', '削除', m.id) + btn('demo', 'お手本を添付', m.id) +
-              (m.status === '提出済み' ? btn('advance', '評価開始', m.id) : '')
-            : (m.status === '未着手' ? btn('advance', '練習開始', m.id) : '') +
-              (todo.includes(m) ? btn('submit', m.status === '再提出' ? '再提出' : '提出', m.id) : '')
+          const buttons = m.archived_at
+            ? ''
+            : coach
+              ? btn('edit-mission', '編集', m.id) +
+                btn('remove-mission', '削除', m.id) +
+                btn('demo', 'お手本を添付', m.id) +
+                (m.status === '提出済み' ? btn('advance', '評価開始', m.id) : '')
+              : (m.status === '未着手' ? btn('advance', '練習開始', m.id) : '') +
+                (todo.includes(m) ? btn('submit', m.status === '再提出' ? '再提出' : '提出', m.id) : '')
           return panel(
             esc(m.title),
             `<b>${m.archived_at ? 'アーカイブ · ' : ''}${m.status}</b>　LV ${m.difficulty}　期限 ${when(m.due_at)}
       <p>${esc(m.description)}</p>${d.mission_skills
-        .filter((t) => t.mission === m.id)
+        .filter((t) => t.mission === m.id && ids.has(t.skill))
         .map((t) => skill(t.skill))
         .join(' / ')}
       <div>${buttons}</div>
