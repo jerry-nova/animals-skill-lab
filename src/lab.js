@@ -1,5 +1,5 @@
 import { curriculum, levelNames, levelOf } from './levels.js'
-import { view, esc, when, btn, marks, kinds } from './views.js'
+import { bindHistories, view, esc, when, btn, marks, kinds } from './views.js'
 import { inspect, upload, draw, pathOf, clock } from './audio.js'
 import './lab.css'
 
@@ -107,6 +107,7 @@ export function mount(db, me) {
       .map((p) => `<button data-act="page" data-id="${p}" aria-pressed="${page === p}">${p}</button>`)
       .join('')
     screen.innerHTML = view(d, team, me, page)
+    if (page === 'SKILLS') bindHistories(screen, d.ratings, team)
     if (playing) {
       if (!d.audio.some((a) => a.id === playing.id && !a.deleted_at)) closePlayer()
       else comments()

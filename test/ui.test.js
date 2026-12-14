@@ -203,12 +203,51 @@ for (const [width, role] of [
     await rateCount(60)
     await remote(60, 60, 3)
     await rateCount(89)
+    const history = page.locator('.skill-history').last()
+    const toggleHistory = history.locator(':scope > summary')
+    const checkHistory = async () => {
+      await rateCount(89)
+      await page.locator('.stage-group > summary', { hasText: 'EX.05' }).click()
+      assert.equal(await page.locator('.skill-history').count(), 89)
+      assert.equal(await page.locator('.skill-history[open]').count(), 0)
+      assert.equal(await page.locator('.history-list .rating-entry').count(), 0)
+      assert.equal(await page.getByText('番外編履歴').isVisible(), false)
+      await toggleHistory.click()
+      await history.getByText('番外編履歴', { exact: true }).waitFor()
+      assert.equal(await history.locator('.rating-entry').count(), 5)
+      assert.match(await history.innerText(), /自己評価/)
+      assert.match(await history.innerText(), /講師評価/)
+      assert.equal(await history.locator('time[datetime]').count(), 5)
+      assert.equal(await history.locator('img').count(), 0)
+      await history.getByRole('button', { name: /以前の評価/ }).click()
+      assert.equal(await history.locator('.rating-entry').count(), 7)
+      await history.locator('.full-comment summary').click()
+      assert.equal(await history.locator('.full-comment p').innerText(), '長文'.repeat(150))
+      assert.equal(await history.getByText('番外編履歴', { exact: true }).count(), 1)
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      await toggleHistory.click()
+      assert.equal(await history.locator('.history-list').isVisible(), false)
+    }
+    for (let i = 0; i < 6; i++) {
+      tables.ratings.unshift({
+        id: randomUUID(),
+        skill: tables.skills[88].id,
+        score: 2,
+        pair_id: team.id,
+        author: i === 5 ? team.student : team.coach,
+        body: ['長文'.repeat(150), '過去', '4件目', '3件目', '', '自己評価のみ<img>'][i],
+        created_at: new Date(Date.UTC(2026, 1, 1, 0, 0, tables.ratings.length)).toISOString(),
+      })
+    }
     await remote(89, 89, 3, '番外編履歴')
-    await page.getByText('番外編履歴').waitFor({ state: 'attached' })
-    assert.equal(await page.getByText('番外編履歴').isVisible(), false)
+    await toggleHistory.filter({ hasText: '評価履歴（7件）' }).waitFor({ state: 'attached' })
+    await checkHistory()
+    assert.doesNotMatch(await page.innerText('#screen'), /GROWTH/)
     await tab('HOME')
-    await page.getByText('番外編履歴').waitFor()
-    assert.equal(await page.getByText('GROWTH', { exact: true }).count(), 0)
+    const feedback = page.locator('article').filter({ hasText: 'COACH FEEDBACK' })
+    assert.equal(await feedback.locator('.rating-entry').count(), 3)
+    assert.deepEqual(await feedback.locator('p').allTextContents(), ['番外編履歴', '3件目'])
+    assert.doesNotMatch(await page.innerText('#screen'), /GROWTH|自己評価のみ|4件目/)
     assert.equal(await page.locator('.radar text').count(), 8)
     assert.match(await page.innerText('.totals'), /60 \/ 60/)
     assert.match(await page.innerText('.totals'), /1 \/ 29/)
@@ -217,7 +256,6 @@ for (const [width, role] of [
     assert.doesNotMatch(await page.innerText('#screen'), /番外編履歴|SHOW FINALE|EQ MIX/)
     await tab('SKILLS')
     await rateCount(5)
-    assert.equal(await page.getByText('GROWTH HISTORY').count(), 0)
     assert.equal(await page.locator('.skill-history').count(), 5)
     assert.doesNotMatch(await page.innerText('#screen'), /番外編履歴|SHOW FINALE|EQ MIX/)
     if (coach) {
@@ -233,13 +271,8 @@ for (const [width, role] of [
     }
     await tab('SKILLS')
     await remote(1, 1, 3)
+    await checkHistory()
     await rateCount(89)
-    const finale = page.locator('.stage-group').filter({ hasText: 'EX.05' })
-    await finale.locator('summary').first().click()
-    const finaleHistory = finale.locator('.branch').filter({ hasText: 'SHOW FINALE' }).locator('.skill-history')
-    await finaleHistory.locator('summary').click()
-    await finaleHistory.getByText('番外編履歴').waitFor()
-    assert.match(await finaleHistory.innerText(), /講師評価|Partner|Test/)
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     await tab('MISSION')
     assert.equal(await page.locator('[data-act=new]').count(), coach ? 1 : 0)
