@@ -43,3 +43,13 @@ main{grid-template-columns:1fr;gap:30px;padding:24px 0;max-width:390px}
 header{padding:18px 0}
 header span{font-size:9px}
 }
+
+/* V1.4 login console */
+body{background:radial-gradient(ellipse at 20% 0,#202b37 0,transparent 48%),#090c11;--led:#67d6f7;font-family:Arial,"Hiragino Sans",Meiryo,sans-serif}
+header{border-color:#343e4b}
+header strong{letter-spacing:.04em}
+body:not([data-role]) section{padding:24px;border:1px solid #35404e;border-radius:12px;background:linear-gradient(145deg,#1b222c,#10151d);box-shadow:0 16px 40px #0004}
+body:not([data-role]) .deck{border-color:#46515e;border-radius:12px;background:linear-gradient(135deg,#303a46,#10151c)}
+body:not([data-role]) input{background:#0d131b;border-color:#414e60}
+body:not([data-role]) form button{background:#67d6f7;border-radius:7px}
+@media(prefers-reduced-motion:no-preference){body:not([data-role]) .disc{animation:deck-start .65s ease-out}@keyframes deck-start{from{transform:rotate(-25deg);opacity:.6}to{transform:rotate(0);opacity:1}}}
