@@ -345,3 +345,33 @@ output {
 .stage-group[open] summary {
   color: var(--led);
 }
+
+/* V1.3: each skill owns its history; keep 89-item curriculum compact. */
+#lab .skill-history {
+  margin: 4px 0 12px;
+  border: 1px solid #30343b;
+  border-radius: 9px;
+  background: #101218;
+}
+#lab .skill-history > summary {
+  cursor: pointer;
+  padding: 10px 12px;
+  min-height: 42px;
+  color: #b2baca;
+  font-weight: 600;
+}
+#lab .skill-history[open] > summary {
+  color: var(--led);
+  border-bottom: 1px solid #30343b;
+}
+#lab .skill-history .history-list {
+  padding: 2px 12px 10px;
+}
+#lab .skill-history .row {
+  display: block;
+}
+#lab .branch > .row small {
+  display: block;
+  color: #b2baca;
+  font-size: 11px;
+}
