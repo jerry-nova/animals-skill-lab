@@ -189,6 +189,72 @@ test('PostgreSQL: row isolation, immutable ratings, coach permissions and privat
   await count('submissions', 2)
   await count('audio', 4)
   assert.equal(await state(), '合格')
+  // 既存の全履歴と固定項目と同名の独自項目を含む V1.2 から更新する。
+  await login(admin)
+  const extraId = await scalar(
+    "insert into skills(position,name,description,level) values(11,'BAR COUNT','独自',1) returning id",
+  )
+  const original = (await db.query('select id,name from skills where position<=10 order by name')).rows
+  const snapshot = async () =>
+    Promise.all(
+      ['ratings', 'missions', 'mission_skills', 'audio', 'submissions', 'reviews', 'comments'].map(
+        async (table) => scalar(`select json_agg(t order by t::text)::text from ${table} t`),
+      ),
+    )
+  const beforeUpgrade = await snapshot()
+  await db.exec('reset role')
+  const migration7 = await readFile('supabase/migrations/007_curriculum.sql', 'utf8')
+  await db.exec(migration7)
+  const fixed = async () =>
+    (await db.query('select * from skills where curriculum_no is not null order by curriculum_no')).rows
+  const catalog = await fixed()
+  await db.exec(migration7)
+  await login(admin)
+  assert.deepEqual(await fixed(), catalog)
+  assert.equal(catalog.length, 89)
+  assert.equal(new Set(catalog.map((s) => s.name)).size, 89)
+  assert.deepEqual(await snapshot(), beforeUpgrade)
+  for (const s of original) assert.equal(catalog.find((c) => c.name === s.name).id, s.id)
+  for (const [i, s] of catalog.entries()) {
+    assert.equal(s.curriculum_no, i + 1)
+    assert.equal(s.level, Math.min(3, 1 + Math.floor(i / 20)))
+    assert.match(s.label_ja, /[ぁ-龥]/u)
+    assert.match(s.description, /[ぁ-龥]/u)
+  }
+  assert.equal(
+    await scalar(`select description from skills where id='${extraId}' and curriculum_no is null`),
+    '独自',
+  )
+  await db.exec("update skills set level=3,name='禁止' where curriculum_no=1")
+  assert.deepEqual(await fixed(), catalog)
+  await denied('update skills set curriculum_no=null')
+  await denied("insert into skills(position,name,description,curriculum_no) values(100,'fake','fake',1)")
+  await db.exec(`update skills set level=2 where id='${extraId}'`)
+  const rateRange = (start, end, score = 3) =>
+    `insert into ratings(pair_id,skill,score) select '${pair}',id,${score} from skills where curriculum_no between ${start} and ${end}`
+  const bonus = `array['${catalog[88].id}'::uuid]`
+  await denied(edit(bonus))
+  await login(student)
+  await db.exec(rateRange(1, 5))
+  await denied(rateRange(6, 6))
+  await login(admin)
+  for (let n = 1; n <= 60; n += 5) {
+    await denied(rateRange(n + 5, n + 5))
+    await db.exec(rateRange(n, n + 4))
+  }
+  await db.exec(edit(bonus))
+  await db.exec(rateRange(61, 89))
+  await db.exec(rateRange(12, 12, 2))
+  await denied(rateRange(16, 16))
+  await denied(rateRange(61, 61))
+  await db.exec(edit('array[]::uuid[]'))
+  assert.equal(await scalar(`select skill from mission_skills where mission='${task}'`), catalog[88].id)
+  await login(student)
+  await denied(rateRange(89, 89))
+  await login(admin)
+  await db.exec(rateRange(12, 12))
+  await login(student)
+  await db.exec(rateRange(89, 89))
   assert.equal(await scalar('select lab_usage()'), 2148)
   assert.ok((await scalar('select count(*) from notifications')) > 0)
   await db.exec('update notifications set read_at=now()')

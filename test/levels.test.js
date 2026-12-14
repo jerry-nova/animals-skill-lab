@@ -1,61 +1,64 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { unlockedSkills } from '../src/levels.js'
-test('coach-only latest rating unlocks and relocks without losing history', () => {
-  const team = { id: 'pair', coach: 'coach' }
+import { curriculum } from '../src/levels.js'
+const team = { id: 'pair', coach: 'coach' }
+function fixture() {
   const d = {
-    skills: [
-      { id: 'a', level: 1 },
-      { id: 'b', level: 1 },
-      { id: 'c', level: 2 },
-      { id: 'd', level: 3 },
-    ],
+    skills: Array.from({ length: 89 }, (_, i) => ({ id: i + 1, curriculum_no: i + 1 })),
     ratings: [],
   }
-  const ids = () => unlockedSkills(d, team).map((s) => s.id)
-  const rate = (skill, score, author = 'coach') =>
-    d.ratings.push({
-      skill,
-      score,
-      author,
-      pair_id: 'pair',
-      created_at: String(d.ratings.length).padStart(3, '0'),
-      id: String(d.ratings.length),
-    })
-  assert.deepEqual(ids(), ['a', 'b'])
-  rate('a', 3)
-  rate('b', 3, 'student')
-  assert.deepEqual(ids(), ['a', 'b'])
-  rate('b', 3)
-  assert.deepEqual(ids(), ['a', 'b', 'c'])
-  rate('c', 3)
-  assert.deepEqual(ids(), ['a', 'b', 'c', 'd'])
-  rate('a', 2)
-  assert.deepEqual(ids(), ['a', 'b'])
-  rate('a', 3)
-  assert.deepEqual(ids(), ['a', 'b', 'c', 'd'])
-  rate('c', null)
-  assert.deepEqual(ids(), ['a', 'b', 'c'])
-  assert.equal(d.ratings.length, 7)
+  function rate(skill, score = 3, author = 'coach', pair_id = 'pair') {
+    const id = String(d.ratings.length).padStart(4, '0')
+    d.ratings.push({ skill, score, author, pair_id, id, created_at: id })
+  }
+  return { d, rate, read: () => curriculum(d, team) }
+}
+test('all 12 stages require five latest coach marks each, then all extras open together', () => {
+  const { d, rate, read } = fixture()
+  for (let n = 1; n <= 60; n++) {
+    rate(n, 3, 'student')
+    rate(n, 3, 'coach', 'other')
+    const { current, groups, requiredDone } = read()
+    assert.equal(requiredDone, n - 1)
+    assert.equal(groups.length, Math.ceil(n / 5))
+    assert.equal(current.skills.length, 5)
+    assert.equal(current.code, 'STAGE ' + String(Math.ceil(n / 5)).padStart(2, '0'))
+    rate(n)
+  }
+  assert.equal(read().groups.length, 17)
+  assert.deepEqual(
+    read()
+      .groups.slice(12)
+      .map((c) => c.size),
+    [8, 6, 5, 5, 5],
+  )
+  for (let i = 61; i <= 89; i++) rate(i)
+  assert.equal(read().requiredDone, 60)
+  assert.equal(read().extraDone, 29)
+  rate(61, 0)
+  assert.equal(read().groups.length, 17)
+  for (const score of [2, 1, 0, null]) {
+    rate(20, score)
+    assert.equal(read().groups.length, 4)
+    assert.equal(read().requiredDone, 59)
+    rate(20)
+    assert.equal(read().groups.length, 17)
+    assert.equal(read().extraDone, 28)
+  }
+  d.ratings.reverse()
+  assert.equal(read().groups.length, 17)
 })
-
-test('a different pair, an older rating or an empty stage cannot unlock the next level', () => {
-  const team = { id: 'current', coach: 'teacher' }
-  const d = { skills: [1, 2, 3].map((level) => ({ id: level, level })), ratings: [] }
-  const score = (skill, value, created_at, pair_id = team.id) => ({
-    skill,
-    score: value,
-    created_at,
-    pair_id,
-    author: team.coach,
-  })
-  d.ratings = [score(1, 2, '02'), score(1, 3, '01'), score(1, 3, '03', 'other'), score(2, 3, '01')]
-  const levels = () => unlockedSkills(d, team).map((s) => s.level)
-  assert.deepEqual(levels(), [1])
-  d.ratings.push(score(1, 3, '04'))
-  assert.deepEqual(levels(), [1, 2, 3])
-  d.ratings.push(score(2, 0, '05'))
-  assert.deepEqual(levels(), [1, 2])
+test('custom skills never gate progress or count toward mastery, missing fixed items fail closed', () => {
+  const { d, rate, read } = fixture()
+  d.skills.push({ id: 100, level: 1 }, { id: 101, level: 2 }, { id: 102, level: 3 })
+  rate(100)
+  assert.equal(read().requiredDone, 0)
+  for (let i = 1; i <= 40; i++) rate(i)
+  const visible = () => read().groups.flatMap((g) => g.skills.map((s) => s.id))
+  assert.ok(visible().includes(102))
+  rate(40, 1)
+  assert.ok(!visible().includes(102))
+  assert.ok(visible().includes(101))
   d.skills.splice(1, 1)
-  assert.deepEqual(levels(), [1])
+  assert.ok(!visible().includes(6))
 })

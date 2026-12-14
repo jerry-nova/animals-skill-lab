@@ -281,3 +281,67 @@ output {
   margin-left: auto;
   flex: none;
 }
+
+.stage-now h2 {
+  margin: 4px 0 16px;
+  font-size: clamp(19px, 4vw, 25px);
+  line-height: 1.25;
+}
+.totals {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.totals > div {
+  padding: 12px;
+  background: #101218;
+  border-radius: 10px;
+}
+.totals time {
+  float: right;
+}
+#lab .totals strong {
+  font: bold 30px monospace;
+  margin-top: 8px;
+}
+.totals meter,
+.course meter {
+  margin: 4px 0 0;
+}
+.course {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 64px;
+  gap: 10px;
+  align-items: center;
+  padding: 12px 6px;
+  border-top: 1px solid #30343b;
+  font-weight: bold;
+}
+.course > div:last-child {
+  text-align: right;
+  font: 13px monospace;
+}
+.course.locked {
+  color: #abb3c4;
+}
+.course[aria-current],
+.targets h4,
+#screen article > h4 {
+  color: var(--led);
+}
+.targets h4 {
+  overflow-wrap: anywhere;
+}
+
+.stage-group {
+  border-bottom: 1px solid #30343b;
+}
+.stage-group summary {
+  cursor: pointer;
+  padding: 16px 0;
+  font-weight: bold;
+}
+.stage-group[open] summary {
+  color: var(--led);
+}
