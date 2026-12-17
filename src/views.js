@@ -131,7 +131,7 @@ export function view(d, team, me, page) {
       .slice(0, 3)
       .map((r) => ratingEntry(r, skill(r.skill), true))
       .join('')
-    return `<div class="columns"><div>${panel(
+    return `<div class="columns home-grid"><div>${panel(
       extraDone === 29 && requiredDone === 60 ? 'ALL COMPLETE' : 'CURRENT STAGE',
       `<div class="stage-now"><b>${current.level} · ${current.code}</b><h2>${current.title}</h2></div>
       <div class="totals">${[
@@ -143,11 +143,8 @@ export function view(d, team, me, page) {
             `<div>${label} <time>${n} / ${total}</time><strong>${pct(n, total)}%</strong><meter aria-label="${label}習得数" value="${n}" max="${total}"></meter></div>`,
         )
         .join('')}</div>
-      ${legend}
-      ${radar(current.skills, latest, team)}
-      ${current.skills.map((s, i) => row(i + 1 + '　' + esc(s.label_ja), comparison(s))).join('')}`,
+      <div class="stage-analysis"><div>${legend}${radar(current.skills, latest, team)}</div><div>${current.skills.map((s, i) => row(i + 1 + '　' + esc(s.label_ja), comparison(s))).join('')}</div></div>`,
     )}
-    ${panel('COACH FEEDBACK', feedback)}
     ${panel(
       'STAGE PROGRESS',
       courses
@@ -160,7 +157,7 @@ export function view(d, team, me, page) {
         )
         .join(''),
     )}
-      ${usage}</div><div>
+      ${usage}</div><div>${panel('COACH FEEDBACK', feedback)}
       ${panel('MISSION　未提出 ' + todo.length, active.map((m) => row(esc(m.title) + '<br><time>' + when(m.due_at) + '</time>', btn('missions', m.status))).join(''))}
       ${panel('INBOX', d.notifications.map((n) => row(esc(n.body) + '<br><time>' + when(n.created_at) + '</time>', n.read_at ? '<span>既読</span>' : btn('read', '既読にする', n.id))).join(''))}
       ${panel(
