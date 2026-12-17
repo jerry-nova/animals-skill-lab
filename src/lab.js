@@ -18,6 +18,12 @@ const tables = [
   'notifications',
 ]
 const pages = ['HOME', 'SKILLS', 'MISSION', 'AUDIO LAB']
+const navIcons = [
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v11H14v-7h-4v7H3Z"/></svg>',
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20v-6h4v6zM10 20V9h4v11zM17 20V4h4v16z"/></svg>',
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18H5Z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>',
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4M7 6v12M12 3v18M17 7v10M21 10v4"/></svg>',
+]
 async function result(request) {
   const { data, error } = await request
   if (error) throw Error('データを処理できません。権限・容量・接続を確認してください。')
@@ -56,7 +62,9 @@ export function mount(db, me) {
     screen = $('#screen'),
     player = $('#player'),
     editor = $('#editor'),
-    sync = $('#sync')
+    sync = $('#sync'),
+    nav = $('nav'),
+    motionButton = $('#motion')
   const cancel = new AbortController()
   const bucket = db.storage.from('lab-audio')
   let version,
@@ -64,10 +72,52 @@ export function mount(db, me) {
     d,
     team,
     page = 'HOME',
+    selectedTier,
+    selectedStage,
     playing,
     serial = 0,
     busy = false,
-    pending = false
+    pending = false,
+    lastRender,
+    frame,
+    achievementTimer
+  const achievement = $('#achievement')
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
+  let motion = !reducedMotion.matches
+  function setMotion() {
+    document.documentElement.dataset.motion = motion ? 'on' : 'off'
+    motionButton.setAttribute('aria-pressed', String(motion))
+    motionButton.textContent = 'MOTION ' + (motion ? 'ON' : 'OFF')
+    motionButton.disabled = reducedMotion.matches
+    if (reducedMotion.matches) motionButton.title = 'OSの視覚効果を減らす設定が有効です'
+    else motionButton.removeAttribute('title')
+    if (!motion) {
+      cancelAnimationFrame(frame)
+      for (const n of screen.querySelectorAll('[data-count]')) n.textContent = n.dataset.count + (n.dataset.suffix ?? '%')
+    }
+  }
+  motionButton.onclick = () => { motion = !motion; setMotion() }
+  reducedMotion.addEventListener('change', () => { motion = !reducedMotion.matches; setMotion() }, { signal: cancel.signal })
+  setMotion()
+  function announce(message) {
+    clearTimeout(achievementTimer)
+    achievement.textContent = message
+    achievement.hidden = false
+    achievementTimer = setTimeout(() => { achievement.hidden = true; achievement.textContent = '' }, 5000)
+  }
+  function countProgress() {
+    cancelAnimationFrame(frame)
+    if (!motion || reducedMotion.matches) return
+    const numbers = [...screen.querySelectorAll('[data-count]')]
+    if (!numbers.length) return
+    const start = performance.now()
+    function tick(now) {
+      const t = Math.min(1, (now - start) / 700)
+      for (const n of numbers) n.textContent = Math.round(Number(n.dataset.count) * (1 - (1 - t) ** 3)) + (n.dataset.suffix ?? '%')
+      if (t < 1 && !disposed()) frame = requestAnimationFrame(tick)
+    }
+    frame = requestAnimationFrame(tick)
+  }
   const disposed = () => cancel.signal.aborted
   lab.hidden = false
   const notice = (msg) => {
@@ -84,7 +134,9 @@ export function mount(db, me) {
   function render() {
     if (!team) {
       $('#toolbar').replaceChildren()
-      $('nav').replaceChildren()
+      nav.replaceChildren()
+      nav.hidden = true
+      lastRender = undefined
       screen.textContent = '担当ペアが未登録です。管理者にご確認ください。'
       closePlayer()
       return
@@ -103,10 +155,27 @@ export function mount(db, me) {
       all.pairs.map((t) => [t.id, other(t)]),
       team.id,
     )
-    $('nav').innerHTML = pages
-      .map((p) => `<button data-act="page" data-id="${p}" aria-pressed="${page === p}">${p}</button>`)
+    const state = curriculum(d, team)
+    const previous = lastRender
+    const enter = !previous || previous.team !== team.id || previous.page !== page
+    const sameTeam = previous?.team === team.id
+    const unlocked = sameTeam ? state.courses.filter(c => c.open && !previous.open.includes(c.code)) : []
+    const progress = sameTeam && (previous.required !== state.requiredDone || previous.extra !== state.extraDone)
+    lastRender = { team: team.id, page, open: state.courses.filter(c => c.open).map(c => c.code), required: state.requiredDone, extra: state.extraDone }
+    if (enter) nav.innerHTML = pages
+      .map((p,i) => `<button data-act="page" data-id="${p}" aria-pressed="${page===p}" aria-current="${page===p}">${navIcons[i]}<span>${p}</span></button>`)
       .join('')
-    screen.innerHTML = view(d, team, me, page)
+    nav.hidden = false
+    $('#pageLabel').textContent = page
+    if (selectedStage && !state.groups.some(g=>g.code===selectedStage)) selectedStage = undefined
+    cancelAnimationFrame(frame)
+    screen.classList.toggle('motion-enter', enter)
+    screen.classList.toggle('motion-progress', progress)
+    screen.innerHTML = view(d, team, me, page, { tier: selectedTier, stage: selectedStage })
+    if (enter || progress) countProgress()
+    if (unlocked.length) {
+      announce(unlocked.some(c => c.level === '番外編') ? '必修達成！番外編が解放されました。' : unlocked.map(c => c.code).join('・') + ' 解放！')
+    } else if (progress && state.requiredDone + state.extraDone === 89) announce('全89項目、習得完了！')
     if (page === 'SKILLS') bindHistories(screen, d.ratings, team)
     if (playing) {
       if (!d.audio.some((a) => a.id === playing.id && !a.deleted_at)) closePlayer()
@@ -152,6 +221,9 @@ export function mount(db, me) {
   lab.onchange = (e) => {
     if (e.target.name === 'team') {
       team = all.pairs.find((t) => t.id === e.target.value)
+      selectedTier = selectedStage = undefined
+      achievement.hidden = true
+      achievement.textContent = ''
       closePlayer()
       render()
     }
@@ -178,7 +250,9 @@ export function mount(db, me) {
         await save(Object.fromEntries(data), data)
         if (!disposed()) {
           editor.close()
+          const previousMessage = achievement.textContent
           await refresh(true)
+          if (!disposed() && achievement.textContent === previousMessage) announce('保存しました')
         }
       } catch (err) {
         alert.textContent = err.message
@@ -291,10 +365,31 @@ export function mount(db, me) {
 
     const available = visible.map((s) => [s.id, s.name])
     switch (action) {
+      case 'tier': {
+        selectedTier = id
+        for (const button of screen.querySelectorAll('[data-act=tier]')) button.setAttribute('aria-pressed', String(button.dataset.id === id))
+        for (const group of screen.querySelectorAll('[data-tier-map]')) group.hidden = group.dataset.tierMap !== id
+        return
+      }
+      case 'select-stage': {
+        if (!groups.some(g => g.code === id)) {
+          announce('未解放のステージです。前のステージを習得すると解放されます。')
+          return
+        }
+        selectedStage = id
+        page = 'SKILLS'
+        render()
+        window.scrollTo({ top: 0, behavior: 'instant' })
+        return
+      }
       case 'page':
       case 'missions':
-        page = action === 'page' ? id : 'MISSION'
+      case 'open-skills':
+        page = action === 'page' ? id : action === 'open-skills' ? 'SKILLS' : 'MISSION'
+        selectedStage = undefined
+        if (page === 'HOME') selectedTier = undefined
         render()
+        window.scrollTo({ top: 0, behavior: 'instant' })
         return
       case 'rate':
         if (!visible.some((s) => s.id === id)) throw Error('未解放のスキルです。')
@@ -478,7 +573,7 @@ export function mount(db, me) {
     }
     await refresh(true)
   }
-  lab.onclick = async (e) => {
+  const handleClick = async (e) => {
     const b = e.target.closest('[data-act]')
     if (!b || pending || busy) return
     pending = true
@@ -490,14 +585,22 @@ export function mount(db, me) {
       pending = false
     }
   }
+  lab.onclick = nav.onclick = handleClick
   return () => {
     cancel.abort()
     clearInterval(timer)
+    clearTimeout(achievementTimer)
+    cancelAnimationFrame(frame)
+    achievement.hidden = true
+    achievement.textContent = ''
+    screen.classList.remove('motion-enter', 'motion-progress')
     closePlayer()
     editor.close()
     editor.replaceChildren()
     lab.hidden = true
-    lab.onclick = lab.onchange = null
-    for (const node of [screen, sync, $('#toolbar'), $('nav')]) node.replaceChildren()
+    lab.onclick = lab.onchange = nav.onclick = motionButton.onclick = null
+    nav.hidden = true
+    delete document.documentElement.dataset.motion
+    for (const node of [screen, sync, $('#toolbar'), nav]) node.replaceChildren()
   }
 }

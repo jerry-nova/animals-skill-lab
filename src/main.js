@@ -9,6 +9,11 @@ for (const key of [...cleanUrl.searchParams.keys()]) {
 }
 if (trackingRemoved) window.history.replaceState(window.history.state, '', cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
 
+import '@fontsource/michroma/latin-400.css'
+import '@fontsource/barlow-condensed/latin-700.css'
+import '@fontsource/inter/latin-400.css'
+import '@fontsource/inter/latin-700.css'
+import '@fontsource-variable/noto-sans-jp'
 import { mount } from './lab.js'
 import { createClient } from '@supabase/supabase-js'
 
@@ -35,7 +40,7 @@ db.auth.onAuthStateChange((event, session) => {
   el('#login').hidden = !!session
   logout.hidden = !session
   el('#member').hidden = true
-  el('h2').textContent = el('#role').textContent = ''
+  el('#member h2').textContent = el('#role').textContent = el('#avatar').textContent = ''
   delete document.body.dataset.role
   status.textContent = session ? 'プロフィールを確認中…' : ''
   if (!session) return
@@ -52,7 +57,8 @@ db.auth.onAuthStateChange((event, session) => {
       return
     }
     document.body.dataset.role = data.role
-    el('h2').textContent = data.name
+    el('#member h2').textContent = data.name
+    el('#avatar').textContent = Array.from(data.name || '?')[0]?.toUpperCase() ?? '?'
     el('#role').textContent = roles[data.role]
     el('#member').hidden = false
     dispose = mount(db, session.user.id)

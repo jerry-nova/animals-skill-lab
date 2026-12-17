@@ -1,6 +1,10 @@
-# ANIMALS SKILL LAB V1.3
+# ANIMALS SKILL LAB V1.7
 
 ANIMALS の DJ 実技指導アプリ。GitHub Pages 向けの静的フロントと Supabase の Auth、PostgreSQL、Private Storage、Edge Function で構成します。PC へのインストールやターミナル操作は不要です。
+
+## V1.7 デザインアップデート
+
+既に V1.3〜V1.5.1 を利用中の場合、GitHub Pages のフロント更新だけで利用できます。SQL の追加、パスワード再発行、Supabase の設定変更は不要です。公式ロゴはそのまま使用し、Michroma、Barlow Condensed、Inter、Noto Sans JP を同梱（外部フォント通信不要）。ジョグダイヤル型習得率メーター、スポットライト、LEDステージマップ、ページ遷移、習得率カウントアップ、ステージ解放通知を実装。MOTION ON/OFF と OS の視覚効果を減らす設定を尊重します。フォントのライセンスは public/licenses に同梱しています。
 
 ## 管理者の初期設定（ブラウザのみ）
 

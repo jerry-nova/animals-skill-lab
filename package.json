@@ -4,10 +4,14 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build --base=./",
+    "build": "vite build --base=./ --assetsInlineLimit=0",
     "test": "node --test"
   },
   "dependencies": {
+    "@fontsource-variable/noto-sans-jp": "^5.3.2",
+    "@fontsource/barlow-condensed": "^5.3.1",
+    "@fontsource/inter": "^5.3.2",
+    "@fontsource/michroma": "^5.3.1",
     "@supabase/supabase-js": "^2.120.0",
     "mediabunny": "^1.66.7"
   },

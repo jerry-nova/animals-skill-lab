@@ -8,7 +8,7 @@ export const kinds = { practice: '練習', free: '自由練習', demo: 'お手�
 export const mb = (n) => (n / 1e6).toFixed(2) + ' MB'
 export const btn = (action, label, id = '') =>
   `<button type="button" data-act="${action}" data-id="${esc(id)}">${esc(label)}</button>`
-const panel = (title, body) => `<article data-panel="${esc(title)}"><h3>${title}</h3>${body || '<p>まだありません</p>'}</article>`
+const panel = (title, body, className = '') => `<article class="${className}" data-panel="${esc(title)}"><h3>${title}</h3>${body || '<p class="empty-state">まだありません</p>'}</article>`
 const mark = (r) => marks[r?.score] ?? '未評価'
 const row = (text, action = '') => `<div class="row"><div>${text}</div>${action}</div>`
 const pct = (n, total) => (total ? Math.round((n * 100) / total) : 0)
@@ -63,31 +63,40 @@ export function bindHistories(screen, ratings, team) {
 }
 
 function radar(skills, latest, team) {
-  const n = skills.length
-  function pt(i, r) {
-    const a = (2 * Math.PI * i) / n
-    return [160 + Math.sin(a) * r, 160 - Math.cos(a) * r]
-  }
-  const polygon = (r, color, fill = 'none') =>
-    `<polygon points="${skills.map((_, i) => pt(i, r(i))).join(' ')}" fill="${fill}" fill-opacity=".18" stroke="${color}" stroke-width="1.8"/>`
-  return `<svg class="radar" viewBox="-55 -15 430 350" aria-label="スキル番号ごとの自己評価と講師評価" role="img">
-  ${[40, 80, 120].map((r) => polygon(() => r, '#414651')).join('')}
-  ${skills
-    .map((s, i) => {
-      const [x, y] = pt(i, 120),
-        [tx, ty] = pt(i, 140)
-      return `<path d="M160 160 L${x} ${y}" stroke="#363a44"/><text x="${tx}" y="${ty + 4}" fill="#ccd2df" text-anchor="middle" font-size="10">${esc(s.label_ja ?? s.name)}</text>`
-    })
-    .join('')}
-  ${[team.student, team.coach]
-    .map((id, j) => {
-      const color = j ? '#61aaff' : '#ff72bb'
-      return polygon((i) => (latest(skills[i].id, id)?.score || 0) * 40, color, color)
-    })
-    .join('')}</svg>`
+  const n = skills.length, cx = 120, cy = 113, radius = 78
+  const pt = (i, k) => [cx + Math.sin(i * 2 * Math.PI / n) * radius * k, cy - Math.cos(i * 2 * Math.PI / n) * radius * k]
+  const points = (f) => skills.map((_, i) => pt(i, f(i)).join(',')).join(' ')
+  return `<svg class="radar" viewBox="0 0 240 226" role="img" aria-label="自己評価と講師評価の比較">
+    ${[1/3,2/3,1].map(k => `<polygon class="radar-grid" points="${points(()=>k)}"/>`).join('')}
+    ${skills.map((_,i)=>{const [x,y]=pt(i,1),[lx,ly]=pt(i,1.22);return `<line class="radar-axis" x1="${cx}" y1="${cy}" x2="${x}" y2="${y}"/><text class="radar-label" x="${lx}" y="${ly}" dominant-baseline="middle" text-anchor="middle">${i+1}</text>`}).join('')}
+    ${[team.student,team.coach].map((id,j)=>`<polygon class="${j?'radar-coach':'radar-self'}" points="${points(i=>Math.max(0,latest(skills[i].id,id)?.score ?? 0)/3)}"/>`).join('')}
+    ${skills.map((s,i)=>{const [x,y]=pt(i,Math.max(0,latest(s.id,team.coach)?.score ?? 0)/3);return `<circle cx="${x}" cy="${y}" r="2.5" fill="#92efff"/>`}).join('')}
+    </svg>`
 }
 
-export function view(d, team, me, page) {
+const stageDescriptions = [
+  '音楽の構造とリズムの基礎を身につける。',
+  'デッキ操作と拍・フレーズを揃える技術を磨く。',
+  '音量・フェーダー・EQを扱い、ミックスの音質をコントロールする。',
+  '曲と曲を自然に繋ぐ基本ミックスを習得する。',
+  'さまざまな曲の展開に合わせた切り替えを習得する。',
+  'キューとループを活用し、演奏の流れを操る。',
+  'エフェクトを活かしてミックスの表現力を広げる。',
+  'テンポやキー、楽曲同士の相性を活かして繋ぐ。',
+  '複数の音素材を創造的に組み合わせる。',
+  '多彩なテクニックを組み合わせて即興演奏を磨く。',
+  '選曲や構成を設計し、セット全体の流れを作る。',
+  'フロアに応じたプロフェッショナルな演奏を磨く。',
+  'レコードやジョグを使ったスクラッチ技術を磨く。',
+  'ターンテーブルを使った専門パフォーマンスを習得する。',
+  'ステム分離を活かした演奏を習得する。',
+  'DJと他の機材を組み合わせて表現を広げる。',
+  '演出を音楽と組み合わせてステージを作る。',
+]
+const tiers=['初級','中級','上級','番外編']
+const lockIcon='<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="7" width="9" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>'
+
+export function view(d, team, me, page, options = {}) {
   const coach = me === team.coach
   const { groups, current, courses, latest, requiredDone, extraDone } = curriculum(d, team)
   const visible = groups.flatMap((g) => g.skills)
@@ -131,44 +140,61 @@ export function view(d, team, me, page) {
       .slice(0, 3)
       .map((r) => ratingEntry(r, skill(r.skill), true))
       .join('')
-    return `<div class="columns home-grid"><div>${panel(
-      extraDone === 29 && requiredDone === 60 ? 'ALL COMPLETE' : 'CURRENT STAGE',
-      `<div class="stage-now"><div><b>${current.level} · ${current.code}</b><h2>${current.title}</h2><p>TRAINING / CURRENT OBJECTIVE</p></div><div class="stage-counter">${current.skills.filter(s => latest(s.id, team.coach)?.score === 3).length}<small> / ${current.skills.length}</small></div></div>
-      <div class="totals">${[
-        ['必修', requiredDone, 60],
-        ['番外編', extraDone, 29],
-      ]
-        .map(
-          ([label, n, total]) =>
-            `<div>${label} <time>${n} / ${total}</time><div class="dial"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="43" fill="none" stroke="#30343a" stroke-width="5"/><circle cx="50" cy="50" r="43" fill="none" stroke="#69dfff" stroke-width="5" pathLength="100" stroke-dasharray="${pct(n,total)} 100" transform="rotate(-90 50 50)"/></svg><strong>${pct(n, total)}%</strong></div><meter aria-label="${label}習得数" value="${n}" max="${total}"></meter></div>`,
-        )
-        .join('')}</div>
-      <div class="stage-analysis"><div>${legend}${radar(current.skills, latest, team)}</div><div>${current.skills.map((s, i) => row(i + 1 + '　' + esc(s.label_ja), comparison(s))).join('')}</div></div>`,
-    )}
-    ${panel(
-      'STAGE PROGRESS',
-      `<div class="course-map">${courses
-        .map(
-          (
-            c,
-          ) => `<div class="course ${c.open ? '' : 'locked'}" ${c === current ? 'aria-current="step"' : ''}>
-      <div><time>${c.level} · ${c.code} ${c.open ? '' : '· ロック中'}</time><br>${c.title}</div>
-      <div>${c.done} / ${c.size}<meter aria-label="${c.code}" value="${c.done}" max="${c.size}"></meter></div></div>`,
-        )
-        .join('')}</div>`,
-    )}
-      ${usage}</div><div>${panel('COACH FEEDBACK', feedback)}
-      ${panel('MISSION　未提出 ' + todo.length, active.map((m) => row(esc(m.title) + '<br><time>' + when(m.due_at) + '</time>', btn('missions', m.status))).join(''))}
-      ${panel('INBOX', d.notifications.map((n) => row(esc(n.body) + '<br><time>' + when(n.created_at) + '</time>', n.read_at ? '<span>既読</span>' : btn('read', '既読にする', n.id))).join(''))}
-      ${panel(
-        'RECENT AUDIO',
-        d.audio
-          .filter((a) => a.ready && !a.deleted_at)
-          .slice(0, 3)
-          .map(track)
-          .join(''),
-      )}
-      </div></div>`
+    const complete = extraDone === 29 && requiredDone === 60
+    const done = current.done
+    const stageIndex = courses.indexOf(current)
+    const percent = pct(requiredDone,60), extraPercent = pct(extraDone,29)
+    const selectedTier = tiers.includes(options.tier) ? options.tier : current.level
+    const stepMarks = (course) => Array.from({length:course.size},(_,i)=>`<i class="${i<course.done?'on':''}"></i>`).join('')
+    const road = tiers.map(level => `<div class="stage-list course-map ${level==='番外編'?'extra-map':''}" data-tier-map="${level}" ${level===selectedTier?'':'hidden'}>${courses.filter(c=>c.level===level).map(c=>{
+      const isDone=c.open&&c.done===c.size
+      return `<button type="button" class="stage-node course ${isDone?'done ':''}${c.open?'':'locked'}" data-act="select-stage" data-id="${c.code}" ${c===current?'aria-current="step"':''} ${c.open?'':'aria-disabled="true"'}>
+      <div class="node-head"><time class="node-code">${c.code}</time><span class="node-status">${isDone?'✓ 習得済':c.open?(c===current?'● 進行中':'解放済'):'ロック'}</span></div>
+      <span class="node-title">${esc(c.title)}</span>
+      <div class="node-meter">${stepMarks(c)}<span>${c.done} / ${c.size}</span></div>
+      <meter class="sr-only" aria-label="${c.code}" value="${c.done}" max="${c.size}"></meter></button>`
+    }).join('')}</div>`).join('')
+    const ratingCell = (r,cls) => `<span class="${cls}">${esc(mark(r)==='未評価'?'—':mark(r))}</span>`
+    const stageStats = courses.slice(0,12)
+    return `<div class="home-layout">
+      <section class="console stage-now" data-panel="CURRENT STAGE">
+        <div class="lighting" aria-hidden="true"><div class="beam b1"></div><div class="beam b2"></div><div class="beam b3"></div></div>
+        <img class="watermark" src="./symbol.svg" alt="">
+        <div class="console-top"><div class="section-label"><i class="led"></i>${complete?'ALL COMPLETE':'CURRENT STAGE'}</div><div class="stage-id">${current.code} / ${current.level}</div></div>
+        <div class="console-body">
+          <div class="hero-copy"><h2>${esc(current.title)}</h2><p class="stage-description">${stageDescriptions[stageIndex]}</p>
+            <div class="stage-steps" aria-hidden="true">${stepMarks(current)}</div><p class="stage-progress-text"><b>${done} / ${current.size}</b> 項目習得済み</p>
+            <button type="button" class="primary" data-act="open-skills">スキルを確認 <span class="arr">↗</span></button>
+          </div>
+          <div class="deck-frame"><div class="jog dial" role="img" aria-label="必修習得率 ${percent}%">
+            <div class="jog-light"></div><svg class="ring-svg" viewBox="0 0 100 100" aria-hidden="true">
+              <defs><linearGradient id="ringgrad"><stop stop-color="#a09bff"/><stop offset="1" stop-color="#83eaff"/></linearGradient></defs>
+              <circle class="ring-bg" cx="50" cy="50" r="46" pathLength="100"/>
+              <circle class="ring-value dial-progress" cx="50" cy="50" r="46" pathLength="100" stroke-dasharray="${percent} 100" stroke-linecap="${percent?'round':'butt'}"/>
+              <text x="50" y="50" dominant-baseline="central" text-anchor="middle" class="dial-number"><tspan data-count="${percent}" data-suffix="">${percent}</tspan><tspan class="pct-sign">%</tspan></text>
+              </svg><img src="./symbol.svg" alt="" class="jog-symbol"><span class="jog-caption">REQUIRED MASTERY</span>
+          </div></div>
+          <div class="totals">
+          <div class="metric"><div class="metric-label"><span class="metric-title">REQUIRED</span>必修</div><strong>${requiredDone} <small>/ 60</small></strong><meter aria-label="必修習得数" min="0" max="60" value="${requiredDone}"></meter><div class="metric-note">講師評価 ◎ の習得数</div></div>
+          <div class="metric ${requiredDone<60?'muted':''}"><div class="metric-label"><span class="metric-title">EXTRA</span><span class="locked-word">${requiredDone<60?lockIcon+'ロック中':'解放済'}</span></div><strong>${extraDone} <small>/ 29</small></strong><meter aria-label="番外編習得数" min="0" max="29" value="${extraDone}"></meter><div class="metric-note">${requiredDone<60?'必修60項目の習得で解放':'習得率 '+extraPercent+'%'}</div></div>
+          </div>
+        </div>
+        <div class="session-footer"><span>必修ステージ</span><div class="spectrum stage-leds" aria-hidden="true">${stageStats.map(c=>`<i class="${c.open&&c.done===c.size?'completed':c===current?'active':''}"></i>`).join('')}</div><span>${stageStats.filter(c=>c.open&&c.done===c.size).length} / 12 習得済</span></div>
+      </section>
+      <section class="roadmap"><div class="section-head"><h3 class="section-title">TRAINING MAP</h3><div class="tiers" aria-label="カリキュラム区分">${tiers.map(level=>`<button type="button" class="tier" data-act="tier" data-id="${level}" aria-pressed="${level===selectedTier}">${level}</button>`).join('')}</div></div>${road}</section>
+      <div class="lower">
+        <section class="module analysis-panel"><div class="subhead"><h3 class="section-title">SKILL ANALYSIS</h3><span class="legend"><span><i></i>自己</span><span><i class="blue"></i>講師</span></span></div><div class="analysis">${radar(current.skills,latest,team)}<div><div class="skill-row analysis-header"><span>現在のスキル</span><span>自己</span><span>講師</span></div>${current.skills.map((s,i)=>`<div class="skill-row"><span>${String(i+1).padStart(2,'0')}　${esc(s.label_ja??s.name)}<small>${esc(s.name)}</small></span>${ratingCell(latest(s.id,team.student),'pink')}${ratingCell(latest(s.id,team.coach),'blue')}</div>`).join('')}</div></div></section>
+        <article class="module feedback feedback-panel" data-panel="COACH FEEDBACK"><div class="subhead"><h3 class="section-title">COACH FEEDBACK</h3><button type="button" class="text-action" data-act="open-skills">スキル履歴 ↗</button></div>${feedback||'<p class="empty-state">まだありません</p>'}
+          ${active.length?`<div class="feed-mission"><div><strong>次の課題</strong><button type="button" class="text-action" data-act="missions">MISSION ↗</button></div><span>${esc(active[0].title)}</span></div>`:''}
+        </article>
+      </div>
+      <div class="home-secondary">
+        ${panel('MISSION　未提出 ' + todo.length,active.map(m=>row(esc(m.title)+'<br><time>'+when(m.due_at)+'</time>',btn('missions',m.status))).join(''),'module')}
+        ${panel('INBOX',d.notifications.map(n=>row(esc(n.body)+'<br><time>'+when(n.created_at)+'</time>',n.read_at?'<span>既読</span>':btn('read','既読にする',n.id))).join(''),'module')}
+        ${panel('RECENT AUDIO',d.audio.filter(a=>a.ready&&!a.deleted_at).slice(0,3).map(track).join(''),'module')}
+        ${usage}
+      </div>
+    </div>`
   }
   if (page === 'SKILLS') {
     const admin = d.profiles.find((p) => p.id === me)?.role === 'admin'
@@ -196,14 +222,14 @@ export function view(d, team, me, page) {
     const historicalIds = new Set(d.ratings.filter((r) => r.pair_id === team.id).map((r) => r.skill))
     const lockedHistory = d.skills.filter((s) => !ids.has(s.id) && historicalIds.has(s.id))
     return panel(
-      'SKILL TREE',
+      'SKILLS',
       legend +
         '<p>◎ 習得済み　○ 概ねできる　△ 練習が必要　× 未習得</p>' +
         (admin ? btn('skill', '＋ スキル追加') : '') +
         groups
           .map(
             ({ code, title, skills: group, level }) =>
-              `<details class="stage-group" ${current.code === code || code === '追加' ? 'open' : ''}><summary>${level} · ${code}　${title}</summary>` +
+              `<details class="stage-group" ${(options.stage || current.code) === code || code === '追加' ? 'open' : ''}><summary>${level} · ${code}　${title}</summary>` +
               [...group.filter((s) => !group.some((p) => p.id === s.parent)), ...group]
                 .map((s) => branch(s, group))
                 .join('') +
@@ -211,10 +237,12 @@ export function view(d, team, me, page) {
           )
           .join('') +
         (lockedHistory.length ? `<details class="stage-group"><summary>ロック中の評価履歴（閲覧のみ）</summary>${lockedHistory.map((s) => `<div class="branch"><strong>${esc(s.label_ja ?? s.name)}</strong><small>${esc(s.name)} · ロック中</small><details class="skill-history" data-skill="${esc(s.id)}"><summary aria-label="${esc(s.name)}の評価履歴">評価履歴</summary><div class="history-list"></div></details></div>`).join('')}</details>` : ''),
+      'page-shell skills-page',
     )
   }
   if (page === 'MISSION')
     return (
+      '<section class="page-shell mission-page"><h1>MISSION</h1>' +
       (coach ? btn('new', '＋ 課題を作成') : '') +
       (d.missions
         .map((m) => {
@@ -268,17 +296,18 @@ export function view(d, team, me, page) {
         .join('')}`,
           )
         })
-        .join('') || panel('MISSION', ''))
+        .join('') || '<p class="empty-state">まだ課題がありません</p>') + '</section>'
     )
   return (
+    '<section class="page-shell audio-page"><h1>AUDIO LAB</h1>' +
     btn('upload', '＋ 音源をアップロード') +
     usage +
     panel(
-      'AUDIO LAB',
+      'AUDIO FILES',
       d.audio
         .filter((a) => a.ready || (!a.deleted_at && a.owner_id === me))
         .map(track)
         .join(''),
-    )
+    ) + '</section>'
   )
 }

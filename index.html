@@ -3,22 +3,26 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0b0c0f">
+<meta name="theme-color" content="#080a10">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://qqxrmxerftfspgyrhosp.supabase.co; media-src 'self' blob: https://qqxrmxerftfspgyrhosp.supabase.co; object-src 'none'; base-uri 'none'; form-action 'none'">
 <link rel="icon" type="image/svg+xml" href="./symbol.svg">
 <title>ANIMALS — SKILL LAB</title>
 <link rel="stylesheet" href="./src/style.css">
 </head>
 <body>
-<header><strong class="brand-lockup"><img class="brand-symbol" src="./symbol.svg" alt=""><img class="brand-wordmark" src="./wordmark.svg" alt="ANIMALS"></strong><span>SKILL LAB <b>/</b> TRAINING SYSTEM</span></header>
+<header class="topbar">
+<div class="logo"><img class="logo-symbol" src="./symbol.svg" alt=""><img class="wordmark" src="./wordmark.svg" alt="ANIMALS"><span class="logo-sub">SKILL<br>LAB</span></div>
+<nav aria-label="メニュー" hidden></nav>
+<div class="profile" id="member" hidden><span class="avatar" id="avatar" aria-hidden="true"></span><div><h2></h2><p id="role"></p></div></div>
+<button hidden id="logout">ログアウト</button>
+</header>
 <main>
-<div class="deck" aria-hidden="true"><img class="login-brand" src="./brand.svg" alt="">
-<div class="disc"><div class="label">A<span>01</span></div></div>
-<div class="arm"></div><small>33 ⅓ &nbsp; • &nbsp; STEREO</small>
+<div class="deck" aria-hidden="true">
+<div class="disc"></div><div class="disc-core"></div>
+<img class="login-brand" src="./brand.svg" alt="">
 </div>
 <section>
-<small>DJ PERFORMANCE LAB</small>
-<h1>SKILL LAB<span>.</span></h1>
+<h1>SKILL LAB</h1>
 <div id="login" hidden>
 <p>個別のアクセスパスワードでログイン</p>
 <form>
@@ -26,19 +30,17 @@
 <button>ログイン <span>→</span></button>
 </form>
 </div>
-<div id="member" hidden><h2></h2><p id="role"></p></div>
 <p role="status" id="status">セッションを確認中…</p>
-<button hidden id="logout">ログアウト</button>
 </section>
 </main>
 <div id="lab" hidden>
-<div id="toolbar"></div>
-<nav aria-label="メニュー"></nav>
+<div class="toolbar"><div class="page-label" id="pageLabel">HOME</div><div class="tools"><div id="toolbar"></div><button class="motion-toggle" id="motion" type="button" aria-pressed="true">MOTION ON</button></div></div>
 <div id="sync" role="status"></div>
+<div id="achievement" role="status" aria-live="polite" hidden></div>
 <div id="screen"></div>
 <aside id="player" hidden></aside>
 </div>
 <dialog id="editor"></dialog>
-<footer>ANIMALS &nbsp; / &nbsp; DJ TRAINING <span>V1.5</span></footer>
+<footer>ANIMALS SKILL LAB <span>V1.7</span></footer>
 <script type="module" src="./src/main.js"></script>
 </body></html>
