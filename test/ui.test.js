@@ -9,13 +9,35 @@ import assert from 'node:assert/strict'
 import { chromium } from 'playwright-core'
 import { preview } from 'vite'
 import { randomUUID } from 'node:crypto'
+import { curriculum } from '../src/levels.js'
+
+const stageTitles = curriculum({skills: [], ratings: []}, {id:'test', coach:'coach', student:'student'}).courses.map(c=>c.title)
+const checkDial = async (page) => {
+  await page.evaluate(() => document.fonts.ready)
+  await page.locator('.jog').evaluate(el => Promise.all(el.getAnimations().filter(a=>a.effect.getTiming().iterations !== Infinity).map(a=>a.finished.catch(()=>{}))))
+  const result = await page.locator('.jog-readout').evaluate(readout => {
+    const jog = readout.closest('.jog').getBoundingClientRect()
+    const logo = readout.querySelector('.jog-symbol').getBoundingClientRect()
+    const number = readout.querySelector('.dial-number').getBoundingClientRect()
+    const caption = readout.querySelector('.jog-caption').getBoundingClientRect()
+    return {
+      centerX: Math.abs((jog.left+jog.right-number.left-number.right)/2),
+      centerY: Math.abs((jog.top+jog.bottom-number.top-number.bottom)/2),
+      above: number.top-logo.bottom,
+      below: caption.top-number.bottom,
+      left: number.left-jog.left,
+      right: jog.right-number.right,
+    }
+  })
+  assert.ok(result.centerX < 1.5 && result.centerY < 1.5 && result.above >= 1 && result.below >= 1 && result.left>0 && result.right>0, JSON.stringify(result))
+}
 
 for (const [width, role] of [
   [375, 'student'],
   [375, 'admin'],
   [1280, 'admin'],
 ]) {
-  test('Chromium V1.7 mock API ' + role + ' ' + width, async (t) => {
+  test('Chromium V1.7.1 mock API ' + role + ' ' + width, async (t) => {
     const server = await preview({ preview: { host: '127.0.0.1', port: 0 } })
     t.after(() => server.close())
     const browser = await chromium.launch({
@@ -172,10 +194,35 @@ for (const [width, role] of [
     await page.waitForFunction(() => [...document.querySelectorAll('[data-count]')].every(n => n.textContent === n.dataset.count + (n.dataset.suffix ?? '%')))
     assert.equal(await page.locator('.dial-number').count(), 1)
     await page.evaluate(() => document.fonts.ready)
-    assert.ok(await page.locator('.dial-number').evaluateAll(labels => labels.every(label => {
-      const box = label.getBBox()
-      return Math.abs(box.x + box.width / 2 - 50) < 1 && Math.abs(box.y + box.height / 2 - 50) < 4
-    })))
+    await checkDial(page)
+    if (width === 1280) {
+      // Check every real stage title for whole-word wrapping at all layout breakpoints.
+      for (const viewportWidth of [320,375,600,800,801,1024,1280,1585,1920]) {
+        await page.setViewportSize({width:viewportWidth,height:900})
+        const overflows = await page.locator('.stage-title').evaluate((heading,titles)=>{
+          const original=heading.innerHTML
+          const bad=[]
+          for(const title of titles) {
+            heading.replaceChildren()
+            title.split(/\s+/).forEach((word,i)=>{
+              if(i) heading.append(document.createTextNode(' '))
+              const span=document.createElement('span');span.className='stage-title-word';span.textContent=word;heading.append(span)
+            })
+            const h=heading.getBoundingClientRect()
+            for(const word of heading.children) {
+              const r=word.getBoundingClientRect()
+              if(r.left<h.left-1 || r.right>h.right+1 || word.getClientRects().length!==1) bad.push(title+': '+word.textContent)
+            }
+          }
+          heading.innerHTML=original
+          return bad
+        }, stageTitles)
+        assert.deepEqual(overflows, [], 'Title overflow at '+viewportWidth)
+        await checkDial(page)
+        if (viewportWidth===1585 && process.env.UI_SCREENSHOTS) await page.screenshot({path:process.env.UI_SCREENSHOTS+'/hotfix-1585.png',fullPage:false})
+      }
+      await page.setViewportSize({width,height:800})
+    }
     assert.ok(await page.locator('#screen').evaluate(el => el.classList.contains('motion-enter')))
     await page.locator('[data-act=open-skills]').first().click()
     await page.waitForSelector('.stage-group')
@@ -306,9 +353,7 @@ for (const [width, role] of [
     assert.equal(await page.locator('.radar text').count(), 8)
     assert.match(await page.innerText('.totals'), /60 \/ 60/)
     await page.waitForFunction(() => document.querySelector('.dial-number').textContent === '100%')
-    assert.ok(await page.locator('.dial-number').evaluate(label=>{
-      const box=label.getBBox();return Math.abs(box.x+box.width/2-50)<1 && Math.abs(box.y+box.height/2-50)<4
-    }))
+    await checkDial(page)
     assert.match(await page.innerText('.totals'), /1 \/ 29/)
     await remote(1, 1, 1)
     await page.waitForFunction(() => document.querySelectorAll('.radar text').length === 5)
