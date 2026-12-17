@@ -15,7 +15,7 @@ for (const [width, role] of [
   [375, 'admin'],
   [1280, 'admin'],
 ]) {
-  test('Chromium V1.6 mock API ' + role + ' ' + width, async (t) => {
+  test('Chromium V1.7 mock API ' + role + ' ' + width, async (t) => {
     const server = await preview({ preview: { host: '127.0.0.1', port: 0 } })
     t.after(() => server.close())
     const browser = await chromium.launch({
@@ -169,14 +169,15 @@ for (const [width, role] of [
       await page.waitForSelector('dialog', { state: 'hidden', timeout: 10000 })
     }
     await page.waitForSelector('.radar')
-    await page.waitForFunction(() => [...document.querySelectorAll('.dial-number')].every(n => n.textContent === n.dataset.count + '%'))
-    assert.equal(await page.locator('.dial-number').count(), 2)
+    await page.waitForFunction(() => [...document.querySelectorAll('[data-count]')].every(n => n.textContent === n.dataset.count + (n.dataset.suffix ?? '%')))
+    assert.equal(await page.locator('.dial-number').count(), 1)
+    await page.evaluate(() => document.fonts.ready)
     assert.ok(await page.locator('.dial-number').evaluateAll(labels => labels.every(label => {
       const box = label.getBBox()
       return Math.abs(box.x + box.width / 2 - 50) < 1 && Math.abs(box.y + box.height / 2 - 50) < 4
     })))
     assert.ok(await page.locator('#screen').evaluate(el => el.classList.contains('motion-enter')))
-    await page.locator('[data-act=open-skills]').click()
+    await page.locator('[data-act=open-skills]').first().click()
     await page.waitForSelector('.stage-group')
     await tab('HOME')
     await page.waitForSelector('.radar')
@@ -186,6 +187,21 @@ for (const [width, role] of [
       await page.screenshot({ path: process.env.UI_SCREENSHOTS + '/home-' + width + '-' + role + '.png', fullPage: true })
     }
     assert.equal(await page.locator('.course').count(), 17)
+    assert.equal(await page.locator('.course:visible').count(), 4)
+    await page.locator('[data-act=tier][data-id="番外編"]').click()
+    assert.equal(await page.locator('.course:visible').count(), 5)
+    assert.equal(await page.locator('.course:visible').first().getAttribute('aria-disabled'),'true')
+    await page.locator('.course:visible').first().dispatchEvent('click')
+    assert.match(await page.innerText('#achievement'), /未解放/)
+    await page.locator('[data-act=tier][data-id="初級"]').click()
+    await page.locator('.course[aria-current=step]').click()
+    await page.waitForSelector('.stage-group[open]')
+    await tab('HOME')
+    await page.waitForSelector('.radar')
+    await page.locator('#motion').click()
+    assert.equal(await page.locator('html').getAttribute('data-motion'), 'off')
+    await page.locator('#motion').click()
+    assert.equal(await page.locator('html').getAttribute('data-motion'), 'on')
     assert.equal(await page.locator('.radar text').count(), 5)
     assert.match(await page.innerText('.stage-now'), /STAGE 01/)
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
@@ -228,7 +244,17 @@ for (const [width, role] of [
     await remote(1, 5, 3)
     await rateCount(10)
     assert.match(await page.innerText('#achievement'), /STAGE 02.*解放/)
-    await remote(6, 59, 3)
+    await remote(6, 12, 3)
+    await rateCount(15)
+    await tab('HOME')
+    await page.waitForFunction(() => document.querySelector('.dial-number')?.textContent === '20%')
+    if (process.env.UI_SCREENSHOTS) {
+      await page.evaluate(() => document.fonts.ready)
+      await page.waitForTimeout(500)
+      await page.screenshot({ path: process.env.UI_SCREENSHOTS + '/stage03-' + width + '-' + role + '.png', fullPage: true })
+    }
+    await tab('SKILLS')
+    await remote(13, 59, 3)
     await rateCount(60)
     await remote(60, 60, 3)
     await rateCount(89)
@@ -279,6 +305,10 @@ for (const [width, role] of [
     assert.doesNotMatch(await page.innerText('#screen'), /GROWTH|自己評価のみ|4件目/)
     assert.equal(await page.locator('.radar text').count(), 8)
     assert.match(await page.innerText('.totals'), /60 \/ 60/)
+    await page.waitForFunction(() => document.querySelector('.dial-number').textContent === '100%')
+    assert.ok(await page.locator('.dial-number').evaluate(label=>{
+      const box=label.getBBox();return Math.abs(box.x+box.width/2-50)<1 && Math.abs(box.y+box.height/2-50)<4
+    }))
     assert.match(await page.innerText('.totals'), /1 \/ 29/)
     await remote(1, 1, 1)
     await page.waitForFunction(() => document.querySelectorAll('.radar text').length === 5)
