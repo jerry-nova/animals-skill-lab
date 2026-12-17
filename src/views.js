@@ -8,7 +8,7 @@ export const kinds = { practice: '練習', free: '自由練習', demo: 'お手�
 export const mb = (n) => (n / 1e6).toFixed(2) + ' MB'
 export const btn = (action, label, id = '') =>
   `<button type="button" data-act="${action}" data-id="${esc(id)}">${esc(label)}</button>`
-const panel = (title, body) => `<article><h3>${title}</h3>${body || '<p>まだありません</p>'}</article>`
+const panel = (title, body) => `<article data-panel="${esc(title)}"><h3>${title}</h3>${body || '<p>まだありません</p>'}</article>`
 const mark = (r) => marks[r?.score] ?? '未評価'
 const row = (text, action = '') => `<div class="row"><div>${text}</div>${action}</div>`
 const pct = (n, total) => (total ? Math.round((n * 100) / total) : 0)
@@ -70,13 +70,13 @@ function radar(skills, latest, team) {
   }
   const polygon = (r, color, fill = 'none') =>
     `<polygon points="${skills.map((_, i) => pt(i, r(i))).join(' ')}" fill="${fill}" fill-opacity=".18" stroke="${color}" stroke-width="1.8"/>`
-  return `<svg class="radar" viewBox="0 0 320 320" aria-label="スキル番号ごとの自己評価と講師評価" role="img">
+  return `<svg class="radar" viewBox="-55 -15 430 350" aria-label="スキル番号ごとの自己評価と講師評価" role="img">
   ${[40, 80, 120].map((r) => polygon(() => r, '#414651')).join('')}
   ${skills
     .map((s, i) => {
       const [x, y] = pt(i, 120),
         [tx, ty] = pt(i, 140)
-      return `<path d="M160 160 L${x} ${y}" stroke="#363a44"/><text x="${tx}" y="${ty + 4}" fill="#ccd2df" text-anchor="middle" font-size="13">${i + 1}</text>`
+      return `<path d="M160 160 L${x} ${y}" stroke="#363a44"/><text x="${tx}" y="${ty + 4}" fill="#ccd2df" text-anchor="middle" font-size="10">${esc(s.label_ja ?? s.name)}</text>`
     })
     .join('')}
   ${[team.student, team.coach]
@@ -133,21 +133,21 @@ export function view(d, team, me, page) {
       .join('')
     return `<div class="columns home-grid"><div>${panel(
       extraDone === 29 && requiredDone === 60 ? 'ALL COMPLETE' : 'CURRENT STAGE',
-      `<div class="stage-now"><b>${current.level} · ${current.code}</b><h2>${current.title}</h2></div>
+      `<div class="stage-now"><div><b>${current.level} · ${current.code}</b><h2>${current.title}</h2><p>TRAINING / CURRENT OBJECTIVE</p></div><div class="stage-counter">${current.skills.filter(s => latest(s.id, team.coach)?.score === 3).length}<small> / ${current.skills.length}</small></div></div>
       <div class="totals">${[
         ['必修', requiredDone, 60],
         ['番外編', extraDone, 29],
       ]
         .map(
           ([label, n, total]) =>
-            `<div>${label} <time>${n} / ${total}</time><strong>${pct(n, total)}%</strong><meter aria-label="${label}習得数" value="${n}" max="${total}"></meter></div>`,
+            `<div>${label} <time>${n} / ${total}</time><div class="dial"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="43" fill="none" stroke="#30343a" stroke-width="5"/><circle cx="50" cy="50" r="43" fill="none" stroke="#69dfff" stroke-width="5" pathLength="100" stroke-dasharray="${pct(n,total)} 100" transform="rotate(-90 50 50)"/></svg><strong>${pct(n, total)}%</strong></div><meter aria-label="${label}習得数" value="${n}" max="${total}"></meter></div>`,
         )
         .join('')}</div>
       <div class="stage-analysis"><div>${legend}${radar(current.skills, latest, team)}</div><div>${current.skills.map((s, i) => row(i + 1 + '　' + esc(s.label_ja), comparison(s))).join('')}</div></div>`,
     )}
     ${panel(
       'STAGE PROGRESS',
-      courses
+      `<div class="course-map">${courses
         .map(
           (
             c,
@@ -155,7 +155,7 @@ export function view(d, team, me, page) {
       <div><time>${c.level} · ${c.code} ${c.open ? '' : '· ロック中'}</time><br>${c.title}</div>
       <div>${c.done} / ${c.size}<meter aria-label="${c.code}" value="${c.done}" max="${c.size}"></meter></div></div>`,
         )
-        .join(''),
+        .join('')}</div>`,
     )}
       ${usage}</div><div>${panel('COACH FEEDBACK', feedback)}
       ${panel('MISSION　未提出 ' + todo.length, active.map((m) => row(esc(m.title) + '<br><time>' + when(m.due_at) + '</time>', btn('missions', m.status))).join(''))}
