@@ -162,7 +162,7 @@ export function view(d, team, me, page, options = {}) {
         <img class="watermark" src="./symbol.svg" alt="">
         <div class="console-top"><div class="section-label"><i class="led"></i>${complete?'ALL COMPLETE':'CURRENT STAGE'}</div><div class="stage-id">${current.code} / ${current.level}</div></div>
         <div class="console-body">
-          <div class="hero-copy"><h2>${esc(current.title)}</h2><p class="stage-description">${stageDescriptions[stageIndex]}</p>
+          <div class="hero-copy"><h2 class="stage-title">${current.title.split(/\s+/).map(word=>`<span class="stage-title-word">${esc(word)}</span>`).join(' ')}</h2><p class="stage-description">${stageDescriptions[stageIndex]}</p>
             <div class="stage-steps" aria-hidden="true">${stepMarks(current)}</div><p class="stage-progress-text"><b>${done} / ${current.size}</b> 項目習得済み</p>
             <button type="button" class="primary" data-act="open-skills">スキルを確認 <span class="arr">↗</span></button>
           </div>
@@ -171,8 +171,7 @@ export function view(d, team, me, page, options = {}) {
               <defs><linearGradient id="ringgrad"><stop stop-color="#a09bff"/><stop offset="1" stop-color="#83eaff"/></linearGradient></defs>
               <circle class="ring-bg" cx="50" cy="50" r="46" pathLength="100"/>
               <circle class="ring-value dial-progress" cx="50" cy="50" r="46" pathLength="100" stroke-dasharray="${percent} 100" stroke-linecap="${percent?'round':'butt'}"/>
-              <text x="50" y="50" dominant-baseline="central" text-anchor="middle" class="dial-number"><tspan data-count="${percent}" data-suffix="">${percent}</tspan><tspan class="pct-sign">%</tspan></text>
-              </svg><img src="./symbol.svg" alt="" class="jog-symbol"><span class="jog-caption">REQUIRED MASTERY</span>
+              </svg><div class="jog-readout"><img src="./symbol.svg" alt="" class="jog-symbol"><div class="dial-number"><span data-count="${percent}" data-suffix="">${percent}</span><span class="pct-sign">%</span></div><span class="jog-caption">REQUIRED MASTERY</span></div>
           </div></div>
           <div class="totals">
           <div class="metric"><div class="metric-label"><span class="metric-title">REQUIRED</span>必修</div><strong>${requiredDone} <small>/ 60</small></strong><meter aria-label="必修習得数" min="0" max="60" value="${requiredDone}"></meter><div class="metric-note">講師評価 ◎ の習得数</div></div>
