@@ -31,7 +31,9 @@
 .console .jog-readout .jog-symbol{position:static;transform:none;width:21%;max-height:65%;object-fit:contain;margin:0;opacity:.7}
 .dial-number{display:flex;justify-content:center;align-items:baseline;white-space:nowrap;line-height:1;font-family:'Barlow Condensed',sans-serif;font-weight:700;font-size:clamp(30px,5.5vw,78px);font-size:27cqw;color:#f3f9ff;font-variant-numeric:tabular-nums;letter-spacing:-.025em;text-shadow:0 0 22px #72deff55}
 .dial-number .pct-sign{font-size:.41em;color:#8fdfff;margin-left:2px}
-.console .jog-readout .jog-caption{position:static;transform:none;font-family:Michroma;font-size:clamp(5px,2.8cqw,8px);white-space:nowrap;letter-spacing:.035em;color:#aebed0;pointer-events:none}
+/* Position the label nearer the center and scale with the actual disc diameter.
+   Its entire box stays inside the inner circle, including both lower corners. */
+.console .jog-readout .jog-caption{position:static;transform:none;align-self:start;margin-top:.2cqw;font-family:Michroma;font-size:5px;font-size:min(2.75cqw,8px);line-height:1;white-space:nowrap;letter-spacing:0;color:#aebed0;pointer-events:none;-webkit-text-size-adjust:none;text-size-adjust:none}
 .totals .metric strong{display:block;font-family:'Barlow Condensed';font-size:46px;line-height:1}
 .totals .metric strong small{font-family:Inter;font-size:15px}
 metric,progress,meter,audio{display:block;width:100%}
