@@ -57,6 +57,11 @@ const area = (label = 'コメント', value = '', required = false) =>
 const select = (label, name, options, value = '', extra = '') =>
   `<label>${label}<select name="${name}" ${extra}>${options.map(([k, v]) => `<option value="${esc(k)}" ${(Array.isArray(value) ? value.includes(k) : k === value) ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>`
 
+// Use native radios for keyboard and screen-reader support, with transparent
+// in-dialog choices rather than a second, browser-controlled select popup.
+const ratingChoices = () =>
+  `<fieldset class="rating-choices"><legend>評価</legend><div class="rating-options">${[['', '未評価'], ...marks.map((v, i) => [String(i), v])].map(([value, label]) => `<label class="rating-option"><input type="radio" name="score" value="${esc(value)}" ${value === '' ? 'checked' : ''}><span>${esc(label)}</span></label>`).join('')}</div></fieldset>`
+
 export function mount(db, me) {
   const lab = $('#lab'),
     screen = $('#screen'),
@@ -395,7 +400,7 @@ export function mount(db, me) {
         if (!visible.some((s) => s.id === id)) throw Error('未解放のスキルです。')
         return dialog(
           d.skills.find((s) => s.id === id).name,
-          select('評価', 'score', [['', '未評価'], ...marks.map((v, i) => [String(i), v])]) + area(),
+          ratingChoices() + area(),
           (v) =>
             insert('ratings', {
               skill: id,

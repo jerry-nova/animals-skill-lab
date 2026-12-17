@@ -108,6 +108,18 @@ dialog[open]{animation:enter .25s var(--ease) both}
 dialog h3{font-family:Michroma,'Noto Sans JP Variable',sans-serif;font-size:14px;line-height:1.5;margin-bottom:18px}
 dialog label{display:block;margin:15px 0;font-size:13px;font-weight:650}
 dialog :is(input,select,textarea){margin-top:7px}
+/* See-through, in-place radio controls. No native select overlay on iOS. */
+dialog .rating-choices{border:0;padding:0;margin:0;min-width:0}
+dialog .rating-choices legend{font-size:13px;font-weight:650;padding:0;margin:0 0 8px}
+dialog .rating-options{display:grid;grid-template-columns:minmax(0,1.2fr) repeat(4,minmax(0,1fr));gap:5px}
+dialog .rating-option{position:relative;display:block;margin:0;min-width:0;cursor:pointer}
+dialog .rating-option input[type=radio]{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer;z-index:1}
+dialog .rating-option span{display:grid;place-items:center;min-height:48px;min-width:0;border:1px solid #60758c80;border-radius:5px;background:#0a15231f;color:#d5e2f0;font-size:clamp(18px,5vw,26px);line-height:1;transition:background .18s,border-color .18s,color .18s,box-shadow .18s}
+dialog .rating-option:first-child span{font-size:11px;white-space:nowrap}
+dialog .rating-option input:checked+span{border-color:#8feaff;background:#72deff20;color:#b4efff;box-shadow:inset 0 0 12px #72deff17,0 0 9px #72deff20}
+dialog .rating-option input:focus-visible+span{outline:2px solid #88e7ff;outline-offset:2px}
+@media(hover:hover){dialog .rating-option:hover span{border-color:#72deff99}}
+
 textarea{min-height:100px}
 .targets{min-width:0;border:1px solid #475b75;border-radius:6px}
 .targets label{display:flex;align-items:center;gap:10px;margin:0;min-height:44px;overflow-wrap:anywhere}

@@ -43,7 +43,7 @@ for (const [width, role] of [
   [375, 'admin'],
   [1280, 'admin'],
 ]) {
-  test('Chromium V1.7.2 mock API ' + role + ' ' + width, async (t) => {
+  test('Chromium V1.7.3 mock API ' + role + ' ' + width, async (t) => {
     const server = await preview({ preview: { host: '127.0.0.1', port: 0 } })
     t.after(() => server.close())
     const browser = await chromium.launch({
@@ -272,7 +272,21 @@ for (const [width, role] of [
     await page.emulateMedia({ reducedMotion: 'no-preference' })
     assert.equal(await page.locator('[data-act=skill]').count(), coach ? 1 : 0)
     await act('rate')
-    await page.selectOption('dialog select', '3')
+    const ratingDialog = page.locator('dialog')
+    assert.equal(await ratingDialog.locator('select[name=score]').count(), 0)
+    assert.equal(await ratingDialog.getByRole('radio').count(), 5)
+    assert.ok(await ratingDialog.getByRole('radio', {name:'未評価',exact:true}).isChecked())
+    for (const name of ['×','△','○','◎','未評価']) {
+      const option = ratingDialog.getByRole('radio',{name,exact:true})
+      await option.check()
+      assert.ok(await option.isChecked())
+    }
+    assert.equal(tables.ratings.length, 0, 'Choosing a mark must not save prematurely')
+    await ratingDialog.getByRole('button',{name:'キャンセル'}).click()
+    assert.equal(tables.ratings.length, 0)
+    await act('rate')
+    await ratingDialog.getByRole('radio',{name:'◎',exact:true}).check()
+    if (process.env.UI_SCREENSHOTS) await page.screenshot({path:process.env.UI_SCREENSHOTS+'/rating-'+width+'-'+role+'.png'})
     await save()
     await page.getByText('◎', { exact: true }).first().waitFor()
     assert.equal(tables.ratings[0].score, 3)
