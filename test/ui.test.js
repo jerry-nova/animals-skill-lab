@@ -20,7 +20,13 @@ const checkDial = async (page) => {
     const logo = readout.querySelector('.jog-symbol').getBoundingClientRect()
     const number = readout.querySelector('.dial-number').getBoundingClientRect()
     const caption = readout.querySelector('.jog-caption').getBoundingClientRect()
+    // A rectangular text box can cross a circular ring at its corners even
+    // when its center is safely inside. Check the furthest of all four corners.
+    const cx = (jog.left+jog.right)/2
+    const cy = (jog.top+jog.bottom)/2
+    const captionRadius = Math.max(...[caption.left,caption.right].flatMap(x=>[caption.top,caption.bottom].map(y=>Math.hypot(x-cx,y-cy)))) / jog.width
     return {
+      captionRadius,
       centerX: Math.abs((jog.left+jog.right-number.left-number.right)/2),
       centerY: Math.abs((jog.top+jog.bottom-number.top-number.bottom)/2),
       above: number.top-logo.bottom,
@@ -29,7 +35,7 @@ const checkDial = async (page) => {
       right: jog.right-number.right,
     }
   })
-  assert.ok(result.centerX < 1.5 && result.centerY < 1.5 && result.above >= 1 && result.below >= 1 && result.left>0 && result.right>0, JSON.stringify(result))
+  assert.ok(result.centerX < 1.5 && result.centerY < 1.5 && result.above >= 1 && result.below >= 1 && result.left>0 && result.right>0 && result.captionRadius<0.29, JSON.stringify(result))
 }
 
 for (const [width, role] of [
@@ -37,7 +43,7 @@ for (const [width, role] of [
   [375, 'admin'],
   [1280, 'admin'],
 ]) {
-  test('Chromium V1.7.1 mock API ' + role + ' ' + width, async (t) => {
+  test('Chromium V1.7.2 mock API ' + role + ' ' + width, async (t) => {
     const server = await preview({ preview: { host: '127.0.0.1', port: 0 } })
     t.after(() => server.close())
     const browser = await chromium.launch({

@@ -1,6 +1,10 @@
-# ANIMALS SKILL LAB V1.7.1
+# ANIMALS SKILL LAB V1.7.2
 
 ANIMALS の DJ 実技指導アプリ。GitHub Pages 向けの静的フロントと Supabase の Auth、PostgreSQL、Private Storage、Edge Function で構成します。PC へのインストールやターミナル操作は不要です。
+
+## V1.7.2 ディスクラベル調整
+
+REQUIRED MASTERY の文字を円の内側に収め、PC・スマートフォンとも外周リングとの間隔を確保。機能・データ・設定に変更はありません。
 
 ## V1.7.1 表示調整
 
