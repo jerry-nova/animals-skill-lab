@@ -518,3 +518,6 @@ body[data-role] header{padding:18px 0}
 }
 @media(max-width:999px){body[data-role]{padding-inline:16px}}
 @media(max-width:600px){body[data-role]{padding-inline:10px}.course-map{grid-template-columns:repeat(2,minmax(0,1fr))}.stage-now{padding:12px}.stage-counter{font-size:28px}.dial{width:90px;height:90px}#screen article{padding:12px}.stage-analysis .radar{width:100%}}
+
+/* Center percentage independently of inherited strong layout. */
+#lab .totals .dial strong{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1;letter-spacing:0;float:none;transform:none}
