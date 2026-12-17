@@ -43,7 +43,7 @@ for (const [width, role] of [
   [375, 'admin'],
   [1280, 'admin'],
 ]) {
-  test('Chromium V1.7.3 mock API ' + role + ' ' + width, async (t) => {
+  test('Chromium V1.7.4 mock API ' + role + ' ' + width, async (t) => {
     const server = await preview({ preview: { host: '127.0.0.1', port: 0 } })
     t.after(() => server.close())
     const browser = await chromium.launch({
@@ -59,14 +59,16 @@ for (const [width, role] of [
       coach: coach ? id : randomUUID(),
       student: coach ? randomUUID() : id,
     }
+    const secondTeam = coach ? {id:randomUUID(), coach:id, student:randomUUID()} : null
     const task = randomUUID()
     const created_at = '2026-01-01T10:00:00Z'
     const tables = {
       profiles: [
         { id, role, name: 'Test' },
         { id: coach ? team.student : team.coach, name: 'Partner' },
+        ...(secondTeam ? [{id:secondTeam.student, name:'Second Student', role:'student'}] : []),
       ],
-      pairs: [team],
+      pairs: secondTeam ? [team,secondTeam] : [team],
       skills: fixed.map((s) => ({ ...s, id: randomUUID() })),
       ratings: [],
       comments: [],
@@ -197,6 +199,19 @@ for (const [width, role] of [
       await page.waitForSelector('dialog', { state: 'hidden', timeout: 10000 })
     }
     await page.waitForSelector('.radar')
+    assert.doesNotMatch(await page.locator('.toolbar').innerText(), /担当ペア/)
+    const studentPicker = page.getByRole('combobox', {name:'受講生を選択'})
+    assert.equal(await studentPicker.count(), coach ? 1 : 0)
+    if (coach) {
+      assert.deepEqual(await studentPicker.locator('option').allTextContents(), ['Partner','Second Student'])
+      await studentPicker.selectOption(secondTeam.id)
+      assert.equal(await studentPicker.inputValue(), secondTeam.id)
+      await studentPicker.selectOption(team.id)
+      assert.equal(await studentPicker.inputValue(), team.id)
+    } else {
+      assert.equal(await page.locator('#toolbar select').count(), 0)
+      assert.equal(await page.locator('#toolbar').isVisible(), false)
+    }
     await page.waitForFunction(() => [...document.querySelectorAll('[data-count]')].every(n => n.textContent === n.dataset.count + (n.dataset.suffix ?? '%')))
     assert.equal(await page.locator('.dial-number').count(), 1)
     await page.evaluate(() => document.fonts.ready)

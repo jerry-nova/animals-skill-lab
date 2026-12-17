@@ -152,14 +152,12 @@ export function mount(db, me) {
         Array.isArray(v) ? v.filter((r) => !r.pair_id || r.pair_id === team.id) : v,
       ]),
     )
-    const other = (t) =>
-      all.profiles.find((p) => p.id === (t.student === me ? t.coach : t.student))?.name
-    $('#toolbar').innerHTML = select(
-      '担当ペア',
-      'team',
-      all.pairs.map((t) => [t.id, other(t)]),
-      team.id,
-    )
+    // Only the instructor needs to identify and switch between their students.
+    // The visible select shows the student's name only; its purpose is accessible.
+    const coached = all.pairs.filter(t => t.coach === me)
+    $('#toolbar').innerHTML = team.coach === me
+      ? `<select name="team" aria-label="受講生を選択">${coached.map(t => `<option value="${esc(t.id)}" ${t.id === team.id ? 'selected' : ''}>${esc(all.profiles.find(p => p.id === t.student)?.name ?? '受講生')}</option>`).join('')}</select>`
+      : ''
     const state = curriculum(d, team)
     const previous = lastRender
     const enter = !previous || previous.team !== team.id || previous.page !== page
@@ -225,7 +223,9 @@ export function mount(db, me) {
   document.addEventListener('visibilitychange', poll, { signal: cancel.signal })
   lab.onchange = (e) => {
     if (e.target.name === 'team') {
-      team = all.pairs.find((t) => t.id === e.target.value)
+      const next = all.pairs.find((t) => t.id === e.target.value && t.coach === me)
+      if (!next) return
+      team = next
       selectedTier = selectedStage = undefined
       achievement.hidden = true
       achievement.textContent = ''
