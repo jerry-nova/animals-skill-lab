@@ -24,7 +24,7 @@ function ratingEntry(r, label, coach) {
 
 const newestFirst = (a, b) => b.created_at.localeCompare(a.created_at) || a.id.localeCompare(b.id)
 
-// 履歴を開いたスキルだけ描画する。
+// 履歴を開いたスキルだけ直近5件を描画する。古い記録はDBに保持する。
 export function bindHistories(screen, ratings, team) {
   const bySkill = new Map()
   for (const rating of ratings) {
@@ -34,30 +34,15 @@ export function bindHistories(screen, ratings, team) {
   }
   for (const details of screen.querySelectorAll('.skill-history')) {
     const entries = (bySkill.get(details.dataset.skill) ?? []).sort(newestFirst)
-    details.querySelector('summary').append('（' + entries.length + '件）')
+    const recent = entries.slice(0, 5)
+    details.querySelector('summary').append(entries.length > 5 ? '（直近5件）' : '（' + recent.length + '件）')
     const records = details.querySelector('.history-list')
-    let offset = 0
-    function more() {
-      const batch = entries.slice(offset, offset + 5)
-      const html = batch
-        .map((r) => {
-          const coach = r.author === team.coach
-          return ratingEntry(r, coach ? '講師評価' : '自己評価', coach)
-        })
-        .join('')
-      offset += batch.length
-      records.querySelector('button')?.remove()
-      records.insertAdjacentHTML('beforeend', html || '<p>まだ評価がありません</p>')
-      if (offset < entries.length) {
-        const button = document.createElement('button')
-        button.type = 'button'
-        button.textContent = '以前の評価を表示（残り' + (entries.length - offset) + '件）'
-        button.onclick = more
-        records.append(button)
-      }
-    }
     details.ontoggle = () => {
-      if (details.open && !records.childElementCount) more()
+      if (!details.open || records.childElementCount) return
+      records.innerHTML = recent.map(r => {
+        const coach = r.author === team.coach
+        return ratingEntry(r, coach ? '講師評価' : '自己評価', coach)
+      }).join('') || '<p>まだ評価がありません</p>'
     }
   }
 }

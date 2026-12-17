@@ -43,7 +43,7 @@ for (const [width, role] of [
   [375, 'admin'],
   [1280, 'admin'],
 ]) {
-  test('Chromium V1.7.3 mock API ' + role + ' ' + width, async (t) => {
+  test('Chromium V1.7.4 mock API ' + role + ' ' + width, async (t) => {
     const server = await preview({ preview: { host: '127.0.0.1', port: 0 } })
     t.after(() => server.close())
     const browser = await chromium.launch({
@@ -59,14 +59,16 @@ for (const [width, role] of [
       coach: coach ? id : randomUUID(),
       student: coach ? randomUUID() : id,
     }
+    const secondTeam = coach ? {id:randomUUID(), coach:id, student:randomUUID()} : null
     const task = randomUUID()
     const created_at = '2026-01-01T10:00:00Z'
     const tables = {
       profiles: [
         { id, role, name: 'Test' },
         { id: coach ? team.student : team.coach, name: 'Partner' },
+        ...(secondTeam ? [{id:secondTeam.student, name:'Second Student', role:'student'}] : []),
       ],
-      pairs: [team],
+      pairs: secondTeam ? [team,secondTeam] : [team],
       skills: fixed.map((s) => ({ ...s, id: randomUUID() })),
       ratings: [],
       comments: [],
@@ -197,6 +199,19 @@ for (const [width, role] of [
       await page.waitForSelector('dialog', { state: 'hidden', timeout: 10000 })
     }
     await page.waitForSelector('.radar')
+    assert.doesNotMatch(await page.locator('.toolbar').innerText(), /担当ペア/)
+    const studentPicker = page.getByRole('combobox', {name:'受講生を選択'})
+    assert.equal(await studentPicker.count(), coach ? 1 : 0)
+    if (coach) {
+      assert.deepEqual(await studentPicker.locator('option').allTextContents(), ['Partner','Second Student'])
+      await studentPicker.selectOption(secondTeam.id)
+      assert.equal(await studentPicker.inputValue(), secondTeam.id)
+      await studentPicker.selectOption(team.id)
+      assert.equal(await studentPicker.inputValue(), team.id)
+    } else {
+      assert.equal(await page.locator('#toolbar select').count(), 0)
+      assert.equal(await page.locator('#toolbar').isVisible(), false)
+    }
     await page.waitForFunction(() => [...document.querySelectorAll('[data-count]')].every(n => n.textContent === n.dataset.count + (n.dataset.suffix ?? '%')))
     assert.equal(await page.locator('.dial-number').count(), 1)
     await page.evaluate(() => document.fonts.ready)
@@ -341,8 +356,10 @@ for (const [width, role] of [
       assert.match(await history.innerText(), /講師評価/)
       assert.equal(await history.locator('time[datetime]').count(), 5)
       assert.equal(await history.locator('img').count(), 0)
-      await history.getByRole('button', { name: /以前の評価/ }).click()
-      assert.equal(await history.locator('.rating-entry').count(), 7)
+      assert.equal(await history.getByRole('button', { name: /以前の評価/ }).count(), 0)
+      assert.equal(await history.getByText('過去', { exact: true }).count(), 0)
+      assert.equal(await history.getByText('4件目', { exact: true }).count(), 0)
+      assert.equal(tables.ratings.filter(r => r.pair_id === team.id && r.skill === tables.skills[88].id).length, 7)
       await history.locator('.full-comment summary').click()
       assert.equal(await history.locator('.full-comment p').innerText(), '長文'.repeat(150))
       assert.equal(await history.getByText('番外編履歴', { exact: true }).count(), 1)
@@ -357,12 +374,12 @@ for (const [width, role] of [
         score: 2,
         pair_id: team.id,
         author: i === 5 ? team.student : team.coach,
-        body: ['長文'.repeat(150), '過去', '4件目', '3件目', '', '自己評価のみ<img>'][i],
+        body: ['4件目', '過去', '長文'.repeat(150), '3件目', '', '自己評価のみ<img>'][i],
         created_at: new Date(Date.UTC(2026, 1, 1, 0, 0, tables.ratings.length)).toISOString(),
       })
     }
     await remote(89, 89, 3, '番外編履歴')
-    await toggleHistory.filter({ hasText: '評価履歴（7件）' }).waitFor({ state: 'attached' })
+    await toggleHistory.filter({ hasText: '評価履歴（直近5件）' }).waitFor({ state: 'attached' })
     await checkHistory()
     assert.doesNotMatch(await page.innerText('#screen'), /GROWTH/)
     await tab('HOME')
