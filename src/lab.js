@@ -67,7 +67,30 @@ export function mount(db, me) {
     playing,
     serial = 0,
     busy = false,
-    pending = false
+    pending = false,
+    lastRender,
+    frame,
+    achievementTimer
+  const achievement = $('#achievement')
+  function announce(message) {
+    clearTimeout(achievementTimer)
+    achievement.textContent = message
+    achievement.hidden = false
+    achievementTimer = setTimeout(() => { achievement.hidden = true; achievement.textContent = '' }, 5000)
+  }
+  function countProgress() {
+    cancelAnimationFrame(frame)
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const numbers = [...screen.querySelectorAll('[data-count]')]
+    if (!numbers.length) return
+    const start = performance.now()
+    function tick(now) {
+      const t = Math.min(1, (now - start) / 700)
+      for (const n of numbers) n.textContent = Math.round(Number(n.dataset.count) * (1 - (1 - t) ** 3)) + '%'
+      if (t < 1 && !disposed()) frame = requestAnimationFrame(tick)
+    }
+    frame = requestAnimationFrame(tick)
+  }
   const disposed = () => cancel.signal.aborted
   lab.hidden = false
   const notice = (msg) => {
@@ -85,6 +108,7 @@ export function mount(db, me) {
     if (!team) {
       $('#toolbar').replaceChildren()
       $('nav').replaceChildren()
+      lastRender = undefined
       screen.textContent = '担当ペアが未登録です。管理者にご確認ください。'
       closePlayer()
       return
@@ -103,10 +127,24 @@ export function mount(db, me) {
       all.pairs.map((t) => [t.id, other(t)]),
       team.id,
     )
-    $('nav').innerHTML = pages
+    const state = curriculum(d, team)
+    const previous = lastRender
+    const enter = !previous || previous.team !== team.id || previous.page !== page
+    const sameTeam = previous?.team === team.id
+    const unlocked = sameTeam ? state.courses.filter(c => c.open && !previous.open.includes(c.code)) : []
+    const progress = sameTeam && (previous.required !== state.requiredDone || previous.extra !== state.extraDone)
+    lastRender = { team: team.id, page, open: state.courses.filter(c => c.open).map(c => c.code), required: state.requiredDone, extra: state.extraDone }
+    if (enter) $('nav').innerHTML = pages
       .map((p) => `<button data-act="page" data-id="${p}" aria-pressed="${page === p}">${p}</button>`)
       .join('')
+    cancelAnimationFrame(frame)
+    screen.classList.toggle('motion-enter', enter)
+    screen.classList.toggle('motion-progress', progress)
     screen.innerHTML = view(d, team, me, page)
+    if (enter || progress) countProgress()
+    if (unlocked.length) {
+      announce(unlocked.some(c => c.level === '番外編') ? '必修達成！番外編が解放されました。' : unlocked.map(c => c.code).join('・') + ' 解放！')
+    } else if (progress && state.requiredDone + state.extraDone === 89) announce('全89項目、習得完了！')
     if (page === 'SKILLS') bindHistories(screen, d.ratings, team)
     if (playing) {
       if (!d.audio.some((a) => a.id === playing.id && !a.deleted_at)) closePlayer()
@@ -152,6 +190,8 @@ export function mount(db, me) {
   lab.onchange = (e) => {
     if (e.target.name === 'team') {
       team = all.pairs.find((t) => t.id === e.target.value)
+      achievement.hidden = true
+      achievement.textContent = ''
       closePlayer()
       render()
     }
@@ -178,7 +218,9 @@ export function mount(db, me) {
         await save(Object.fromEntries(data), data)
         if (!disposed()) {
           editor.close()
+          const previousMessage = achievement.textContent
           await refresh(true)
+          if (!disposed() && achievement.textContent === previousMessage) announce('保存しました')
         }
       } catch (err) {
         alert.textContent = err.message
@@ -293,8 +335,10 @@ export function mount(db, me) {
     switch (action) {
       case 'page':
       case 'missions':
-        page = action === 'page' ? id : 'MISSION'
+      case 'open-skills':
+        page = action === 'page' ? id : action === 'open-skills' ? 'SKILLS' : 'MISSION'
         render()
+        window.scrollTo({ top: 0, behavior: 'instant' })
         return
       case 'rate':
         if (!visible.some((s) => s.id === id)) throw Error('未解放のスキルです。')
@@ -493,6 +537,11 @@ export function mount(db, me) {
   return () => {
     cancel.abort()
     clearInterval(timer)
+    clearTimeout(achievementTimer)
+    cancelAnimationFrame(frame)
+    achievement.hidden = true
+    achievement.textContent = ''
+    screen.classList.remove('motion-enter', 'motion-progress')
     closePlayer()
     editor.close()
     editor.replaceChildren()

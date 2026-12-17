@@ -3,22 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0b0c0f">
+<meta name="theme-color" content="#09090b">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://qqxrmxerftfspgyrhosp.supabase.co; media-src 'self' blob: https://qqxrmxerftfspgyrhosp.supabase.co; object-src 'none'; base-uri 'none'; form-action 'none'">
 <link rel="icon" type="image/svg+xml" href="./symbol.svg">
 <title>ANIMALS — SKILL LAB</title>
 <link rel="stylesheet" href="./src/style.css">
 </head>
 <body>
-<header><strong class="brand-lockup"><img class="brand-symbol" src="./symbol.svg" alt=""><img class="brand-wordmark" src="./wordmark.svg" alt="ANIMALS"></strong><span>SKILL LAB <b>/</b> TRAINING SYSTEM</span></header>
+<header><strong class="brand-lockup"><img class="brand-symbol" src="./symbol.svg" alt=""><img class="brand-wordmark" src="./wordmark.svg" alt="ANIMALS"></strong><span class="header-title">SKILL LAB</span></header>
 <main>
-<div class="deck" aria-hidden="true"><img class="login-brand" src="./brand.svg" alt="">
-<div class="disc"><div class="label">A<span>01</span></div></div>
-<div class="arm"></div><small>33 ⅓ &nbsp; • &nbsp; STEREO</small>
+<div class="deck" aria-hidden="true">
+<div class="disc"></div><div class="disc-core"></div>
+<img class="login-brand" src="./brand.svg" alt="">
 </div>
 <section>
-<small>DJ PERFORMANCE LAB</small>
-<h1>SKILL LAB<span>.</span></h1>
+<h1>SKILL LAB</h1>
 <div id="login" hidden>
 <p>個別のアクセスパスワードでログイン</p>
 <form>
@@ -35,10 +34,11 @@
 <div id="toolbar"></div>
 <nav aria-label="メニュー"></nav>
 <div id="sync" role="status"></div>
+<div id="achievement" role="status" aria-live="polite" hidden></div>
 <div id="screen"></div>
 <aside id="player" hidden></aside>
 </div>
 <dialog id="editor"></dialog>
-<footer>ANIMALS &nbsp; / &nbsp; DJ TRAINING <span>V1.5</span></footer>
+<footer>ANIMALS SKILL LAB <span>V1.6</span></footer>
 <script type="module" src="./src/main.js"></script>
 </body></html>

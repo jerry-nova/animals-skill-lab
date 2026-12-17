@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, mkdirSync } from 'node:fs'
 const sql = readFileSync('supabase/migrations/007_curriculum.sql', 'utf8')
 const fixed = Array.from(
   sql.matchAll(/\((\d+), '([^']+)', '([^']+)', '([^']+)',/g),
@@ -15,7 +15,7 @@ for (const [width, role] of [
   [375, 'admin'],
   [1280, 'admin'],
 ]) {
-  test('Chromium V1.3 mock API ' + role + ' ' + width, async (t) => {
+  test('Chromium V1.6 mock API ' + role + ' ' + width, async (t) => {
     const server = await preview({ preview: { host: '127.0.0.1', port: 0 } })
     t.after(() => server.close())
     const browser = await chromium.launch({
@@ -127,6 +127,14 @@ for (const [width, role] of [
       })
     })
     await page.goto(server.resolvedUrls.local[0])
+    if (process.env.UI_SCREENSHOTS) {
+      mkdirSync(process.env.UI_SCREENSHOTS, { recursive: true })
+      await page.locator('#login').waitFor()
+      await page.evaluate(() => document.fonts.ready)
+      await page.waitForTimeout(1200)
+      await page.screenshot({ path: process.env.UI_SCREENSHOTS + '/login-' + width + '-' + role + '.png' })
+    }
+    await page.waitForFunction(() => document.querySelector('.login-brand').naturalWidth > 0)
     assert.equal(await page.locator('input,select').count(), 1)
     await page.fill('[type=password]', '1234567')
     await page.click('form button')
@@ -161,6 +169,22 @@ for (const [width, role] of [
       await page.waitForSelector('dialog', { state: 'hidden', timeout: 10000 })
     }
     await page.waitForSelector('.radar')
+    await page.waitForFunction(() => [...document.querySelectorAll('.dial-number')].every(n => n.textContent === n.dataset.count + '%'))
+    assert.equal(await page.locator('.dial-number').count(), 2)
+    assert.ok(await page.locator('.dial-number').evaluateAll(labels => labels.every(label => {
+      const box = label.getBBox()
+      return Math.abs(box.x + box.width / 2 - 50) < 1 && Math.abs(box.y + box.height / 2 - 50) < 4
+    })))
+    assert.ok(await page.locator('#screen').evaluate(el => el.classList.contains('motion-enter')))
+    await page.locator('[data-act=open-skills]').click()
+    await page.waitForSelector('.stage-group')
+    await tab('HOME')
+    await page.waitForSelector('.radar')
+    if (process.env.UI_SCREENSHOTS) {
+      await page.evaluate(() => document.fonts.ready)
+      await page.waitForTimeout(1200)
+      await page.screenshot({ path: process.env.UI_SCREENSHOTS + '/home-' + width + '-' + role + '.png', fullPage: true })
+    }
     assert.equal(await page.locator('.course').count(), 17)
     assert.equal(await page.locator('.radar text').count(), 5)
     assert.match(await page.innerText('.stage-now'), /STAGE 01/)
@@ -172,7 +196,11 @@ for (const [width, role] of [
     tables.notifications.push({ id: randomUUID(), body: '別端末の更新', created_at })
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
     await page.getByText('別端末の更新').waitFor()
+    assert.equal(await page.locator('#screen').evaluate(el => el.classList.contains('motion-enter')), false)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
     await tab('SKILLS')
+    assert.equal(await page.locator('#screen > article').evaluate(el => getComputedStyle(el).animationName), 'none')
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
     assert.equal(await page.locator('[data-act=skill]').count(), coach ? 1 : 0)
     await act('rate')
     await page.selectOption('dialog select', '3')
@@ -199,6 +227,7 @@ for (const [width, role] of [
     }
     await remote(1, 5, 3)
     await rateCount(10)
+    assert.match(await page.innerText('#achievement'), /STAGE 02.*解放/)
     await remote(6, 59, 3)
     await rateCount(60)
     await remote(60, 60, 3)

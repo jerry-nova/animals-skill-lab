@@ -9,6 +9,8 @@ for (const key of [...cleanUrl.searchParams.keys()]) {
 }
 if (trackingRemoved) window.history.replaceState(window.history.state, '', cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
 
+import '@fontsource/michroma/latin-400.css'
+import '@fontsource-variable/noto-sans-jp'
 import { mount } from './lab.js'
 import { createClient } from '@supabase/supabase-js'
 

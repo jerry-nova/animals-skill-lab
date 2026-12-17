@@ -8,7 +8,7 @@ export const kinds = { practice: '練習', free: '自由練習', demo: 'お手�
 export const mb = (n) => (n / 1e6).toFixed(2) + ' MB'
 export const btn = (action, label, id = '') =>
   `<button type="button" data-act="${action}" data-id="${esc(id)}">${esc(label)}</button>`
-const panel = (title, body) => `<article data-panel="${esc(title)}"><h3>${title}</h3>${body || '<p>まだありません</p>'}</article>`
+const panel = (title, body, className = '') => `<article class="${className}" data-panel="${esc(title)}"><h3>${title}</h3>${body || '<p class="empty-state">まだありません</p>'}</article>`
 const mark = (r) => marks[r?.score] ?? '未評価'
 const row = (text, action = '') => `<div class="row"><div>${text}</div>${action}</div>`
 const pct = (n, total) => (total ? Math.round((n * 100) / total) : 0)
@@ -69,20 +69,20 @@ function radar(skills, latest, team) {
     return [160 + Math.sin(a) * r, 160 - Math.cos(a) * r]
   }
   const polygon = (r, color, fill = 'none') =>
-    `<polygon points="${skills.map((_, i) => pt(i, r(i))).join(' ')}" fill="${fill}" fill-opacity=".18" stroke="${color}" stroke-width="1.8"/>`
+    `<polygon points="${skills.map((_, i) => pt(i, r(i))).join(' ')}" fill="${fill}" fill-opacity=".12" stroke="${color}" stroke-width="2"/>`
   return `<svg class="radar" viewBox="-55 -15 430 350" aria-label="スキル番号ごとの自己評価と講師評価" role="img">
-  ${[40, 80, 120].map((r) => polygon(() => r, '#414651')).join('')}
+  ${[40, 80, 120].map((r) => polygon(() => r, '#3d3e43')).join('')}
   ${skills
     .map((s, i) => {
       const [x, y] = pt(i, 120),
         [tx, ty] = pt(i, 140)
-      return `<path d="M160 160 L${x} ${y}" stroke="#363a44"/><text x="${tx}" y="${ty + 4}" fill="#ccd2df" text-anchor="middle" font-size="10">${esc(s.label_ja ?? s.name)}</text>`
+      return `<path d="M160 160 L${x} ${y}" stroke="#303035"/><text x="${tx}" y="${ty + 4}" fill="#e0e0e5" text-anchor="middle" font-size="11">${esc(s.label_ja ?? s.name)}</text>`
     })
     .join('')}
   ${[team.student, team.coach]
     .map((id, j) => {
       const color = j ? '#61aaff' : '#ff72bb'
-      return polygon((i) => (latest(skills[i].id, id)?.score || 0) * 40, color, color)
+      return `<g class="radar-series">${polygon((i) => (latest(skills[i].id, id)?.score || 0) * 40, color, color)}${skills.map((skill,i) => { const [x,y] = pt(i,(latest(skill.id,id)?.score || 0)*40); return `<circle cx="${x}" cy="${y}" r="2.5" fill="${color}"/>` }).join('')}</g>`
     })
     .join('')}</svg>`
 }
@@ -131,44 +131,25 @@ export function view(d, team, me, page) {
       .slice(0, 3)
       .map((r) => ratingEntry(r, skill(r.skill), true))
       .join('')
-    return `<div class="columns home-grid"><div>${panel(
-      extraDone === 29 && requiredDone === 60 ? 'ALL COMPLETE' : 'CURRENT STAGE',
-      `<div class="stage-now"><div><b>${current.level} · ${current.code}</b><h2>${current.title}</h2><p>TRAINING / CURRENT OBJECTIVE</p></div><div class="stage-counter">${current.skills.filter(s => latest(s.id, team.coach)?.score === 3).length}<small> / ${current.skills.length}</small></div></div>
-      <div class="totals">${[
-        ['必修', requiredDone, 60],
-        ['番外編', extraDone, 29],
-      ]
-        .map(
-          ([label, n, total]) =>
-            `<div>${label} <time>${n} / ${total}</time><div class="dial"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="43" fill="none" stroke="#30343a" stroke-width="5"/><circle cx="50" cy="50" r="43" fill="none" stroke="#69dfff" stroke-width="5" pathLength="100" stroke-dasharray="${pct(n,total)} 100" transform="rotate(-90 50 50)"/></svg><strong>${pct(n, total)}%</strong></div><meter aria-label="${label}習得数" value="${n}" max="${total}"></meter></div>`,
-        )
-        .join('')}</div>
-      <div class="stage-analysis"><div>${legend}${radar(current.skills, latest, team)}</div><div>${current.skills.map((s, i) => row(i + 1 + '　' + esc(s.label_ja), comparison(s))).join('')}</div></div>`,
-    )}
-    ${panel(
-      'STAGE PROGRESS',
-      `<div class="course-map">${courses
-        .map(
-          (
-            c,
-          ) => `<div class="course ${c.open ? '' : 'locked'}" ${c === current ? 'aria-current="step"' : ''}>
-      <div><time>${c.level} · ${c.code} ${c.open ? '' : '· ロック中'}</time><br>${c.title}</div>
-      <div>${c.done} / ${c.size}<meter aria-label="${c.code}" value="${c.done}" max="${c.size}"></meter></div></div>`,
-        )
-        .join('')}</div>`,
-    )}
-      ${usage}</div><div>${panel('COACH FEEDBACK', feedback)}
-      ${panel('MISSION　未提出 ' + todo.length, active.map((m) => row(esc(m.title) + '<br><time>' + when(m.due_at) + '</time>', btn('missions', m.status))).join(''))}
-      ${panel('INBOX', d.notifications.map((n) => row(esc(n.body) + '<br><time>' + when(n.created_at) + '</time>', n.read_at ? '<span>既読</span>' : btn('read', '既読にする', n.id))).join(''))}
-      ${panel(
-        'RECENT AUDIO',
-        d.audio
-          .filter((a) => a.ready && !a.deleted_at)
-          .slice(0, 3)
-          .map(track)
-          .join(''),
-      )}
-      </div></div>`
+    const complete = extraDone === 29 && requiredDone === 60
+    const done = current.skills.filter(s => latest(s.id, team.coach)?.score === 3).length
+    const dial = (label, n, total) => {
+      const percent = pct(n, total)
+      return `<div class="progress-stat"><span class="stat-label">${label}</span><div class="dial" role="img" aria-label="${label}習得率 ${percent}%"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="42" fill="none" stroke="#333338" stroke-width="5"/><circle class="dial-progress" cx="50" cy="50" r="42" fill="none" stroke="#f0f0f4" stroke-width="5" stroke-linecap="${percent ? 'round' : 'butt'}" pathLength="100" stroke-dasharray="${percent} 100" transform="rotate(-90 50 50)"/><text x="50" y="50" dominant-baseline="central" text-anchor="middle" class="dial-number" data-count="${percent}">${percent}%</text></svg></div><time>${n} / ${total}</time><meter class="sr-only" aria-label="${label}習得数" value="${n}" max="${total}"></meter></div>`
+    }
+    const road = ['初級','中級','上級','番外編'].map(level => `<section class="course-tier"><h4>${level}</h4><div class="course-map">${courses.filter(c => c.level === level).map(c => `<div class="course ${c.open ? '' : 'locked'}" ${c === current ? 'aria-current="step"' : ''}><div class="course-top"><time>${c.code}</time><span class="course-state">${c.done === c.size && c.open ? '✓' : c.open ? (c === current ? '進行中' : '解放済') : 'ロック'}</span></div><div class="course-title">${c.title}</div><div class="course-bottom"><meter aria-label="${c.code}" value="${c.done}" max="${c.size}"></meter><span>${c.done} / ${c.size}</span></div></div>`).join('')}</div></section>`).join('')
+    return `<div class="home-grid">
+      ${panel(complete ? 'ALL COMPLETE' : 'CURRENT STAGE', `<div class="stage-hero"><div class="stage-now"><span class="stage-kicker">${current.level} <span>·</span> ${current.code}</span><h2>${current.title}</h2><div class="stage-actions"><div class="stage-mastery"><span class="stage-counter">${done}<small> / ${current.size}</small></span><span>習得済み</span></div>${btn('open-skills', 'スキルを確認 →')}</div><meter aria-label="現在のステージ習得数" value="${done}" max="${current.size}"></meter></div><div class="totals">${dial('必修',requiredDone,60)}${dial('番外編',extraDone,29)}</div></div>`, 'hero-panel')}
+      <div class="content-stack main-stack">
+      ${panel('CURRENT SKILLS', `<div class="stage-analysis"><div class="chart-block"><div class="legend">${legend}</div>${radar(current.skills, latest, team)}</div><div class="skill-overview"><div class="overview-head"><span>スキル</span><span>自己 / 講師</span></div>${current.skills.map(s => row(esc(s.label_ja ?? s.name), comparison(s))).join('')}</div></div>`, 'analysis-panel')}
+      ${panel('STAGE PROGRESS', road, 'roadmap-panel')}
+      </div><div class="content-stack side-stack">
+      ${panel('COACH FEEDBACK', feedback, 'feedback-panel')}
+      ${panel('MISSION　未提出 ' + todo.length, active.map(m => row(esc(m.title) + '<br><time>' + when(m.due_at) + '</time>', btn('missions', m.status))).join(''), 'mission-panel')}
+      ${panel('INBOX', d.notifications.map(n => row(esc(n.body) + '<br><time>' + when(n.created_at) + '</time>', n.read_at ? '<span>既読</span>' : btn('read', '既読にする', n.id))).join(''), 'inbox-panel')}
+      ${panel('RECENT AUDIO', d.audio.filter(a => a.ready && !a.deleted_at).slice(0, 3).map(track).join(''), 'audio-panel')}
+      ${usage}</div>
+      </div>`
   }
   if (page === 'SKILLS') {
     const admin = d.profiles.find((p) => p.id === me)?.role === 'admin'
