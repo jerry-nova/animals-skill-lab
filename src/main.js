@@ -35,6 +35,7 @@ db.auth.onAuthStateChange((event, session) => {
   if (session && active === session.user.id && dispose) return
   dispose?.()
   dispose = null
+  if (!session && active) sessionStorage.removeItem('lab-notice-seen:'+active)
   active = session?.user.id
   const current = ++revision
   el('#login').hidden = !!session

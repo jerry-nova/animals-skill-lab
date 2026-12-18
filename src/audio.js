@@ -1,14 +1,40 @@
 const formats = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4' }
+// Browsers sometimes give HEIC, TIFF, RAW and PSD files an empty MIME type.
+const imageFormats = {
+  jpg:'jpeg',jpeg:'jpeg',jpe:'jpeg',jfif:'jpeg',png:'png',apng:'apng',gif:'gif',webp:'webp',
+  avif:'avif',bmp:'bmp',dib:'bmp',ico:'x-icon',cur:'x-icon',svg:'svg+xml',svgz:'svg+xml',
+  tif:'tiff',tiff:'tiff',heic:'heic',heif:'heif',hif:'heif',jxl:'jxl',jp2:'jp2',j2k:'jp2',jpf:'jpx',jpx:'jpx',
+  psd:'vnd.adobe.photoshop',psb:'vnd.adobe.photoshop',dng:'x-adobe-dng',cr2:'x-canon-cr2',cr3:'x-canon-cr3',
+  nef:'x-nikon-nef',nrw:'x-nikon-nrw',arw:'x-sony-arw',sr2:'x-sony-sr2',raf:'x-fuji-raf',
+  orf:'x-olympus-orf',rw2:'x-panasonic-rw2',pef:'x-pentax-pef',raw:'x-raw',
+  xcf:'x-xcf',tga:'x-tga',dds:'vnd.ms-dds',pcx:'x-pcx',ppm:'x-portable-pixmap',pgm:'x-portable-graymap',
+  pbm:'x-portable-bitmap',pnm:'x-portable-anymap',exr:'x-exr',hdr:'vnd.radiance',icns:'icns',qoi:'qoi',
+  wmf:'wmf',emf:'emf',pct:'x-pict',pict:'x-pict',dcm:'x-dicom'
+}
+export const fileAccept = '.mp3,.wav,.m4a,image/*,'+Object.keys(imageFormats).map(ext=>'.'+ext).join(',')
+export const isImage = a => Boolean(a?.image_mime)
+export const bucketOf = a => isImage(a) ? 'lab-images' : 'lab-audio'
+export const imageCanPreview = a => /^image\/(jpeg|png|apng|gif|webp|avif|bmp|x-icon|vnd\.microsoft\.icon|svg\+xml|tiff|heic|heif|jxl)$/.test(a.image_mime || '')
+export function imageMeta(file, ext) {
+  if (Object.hasOwn(formats, ext)) return null
+  if (!/^[a-z0-9]{1,12}$/.test(ext)) return null
+  const declared = (file.type || '').toLowerCase()
+  const mime = /^image\/[a-z0-9][a-z0-9.+_-]{0,126}$/.test(declared) ? declared :
+    (!declared || declared==='application/octet-stream' || /^application\/(x-photoshop|vnd\.adobe\.photoshop|dicom)$/.test(declared)) && imageFormats[ext] ? 'image/'+imageFormats[ext] : null
+  return mime ? {ext, image_mime:mime, bytes:file.size, duration:0, peaks:null} : null
+}
 export const pathOf = (a) => a.pair_id + '/' + a.id + '.' + a.ext
 export const clock = (seconds) =>
   Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2, '0')
 
 export async function inspect(file, used) {
   const ext = file.name.split('.').pop().toLowerCase()
-  if (!Object.hasOwn(formats, ext))
-    throw Error('MP3・WAV・M4A に変換してください。AAC・FLAC・AIFF の単体ファイルは保存対象外です。')
   if (!file.size || file.size > 50000000 || used + file.size > 1e9)
     throw Error('容量を確認してください。1ファイル最大50 MB、合計1 GBです。')
+  const image = imageMeta(file, ext)
+  if (image) return image
+  if (!Object.hasOwn(formats, ext))
+    throw Error('MP3・WAV・M4A、または画像ファイルを選択してください。')
   const audio = new Audio()
   audio.preload = 'metadata'
   const url = URL.createObjectURL(file)
@@ -78,14 +104,14 @@ export async function upload(db, track, file, progress, signal) {
   if (!session || signal.aborted) throw Error('セッションを確認してください。')
   await new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest()
-    xhr.open('POST', db.supabaseUrl + '/storage/v1/object/lab-audio/' + pathOf(track))
+    xhr.open('POST', db.supabaseUrl + '/storage/v1/object/' + bucketOf(track) + '/' + pathOf(track))
     xhr.setRequestHeader('Authorization', 'Bearer ' + session.access_token)
     xhr.setRequestHeader('apikey', db.supabaseKey)
-    xhr.setRequestHeader('Content-Type', formats[track.ext])
+    xhr.setRequestHeader('Content-Type', track.image_mime || formats[track.ext])
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable) progress.value = e.loaded / e.total
     }
-    xhr.onerror = xhr.onabort = () => reject(Error('音源を送信できませんでした。'))
+    xhr.onerror = xhr.onabort = () => reject(Error('ファイルを送信できませんでした。'))
     xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : xhr.onerror())
     signal.addEventListener('abort', () => xhr.abort(), { once: true })
     xhr.send(file)

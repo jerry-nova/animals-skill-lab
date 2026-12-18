@@ -1,6 +1,6 @@
 import { curriculum, levelNames, levelOf } from './levels.js'
 import { bindHistories, view, esc, when, btn, marks, kinds } from './views.js'
-import { inspect, upload, draw, pathOf, clock } from './audio.js'
+import { inspect, upload, draw, pathOf, clock, isImage, bucketOf, imageCanPreview, fileAccept } from './audio.js'
 import './lab.css'
 
 const $ = (s) => document.querySelector(s)
@@ -71,7 +71,7 @@ export function mount(db, me) {
     nav = $('nav'),
     motionButton = $('#motion')
   const cancel = new AbortController()
-  const bucket = db.storage.from('lab-audio')
+  const bucket = a => db.storage.from(bucketOf(a))
   let version,
     all,
     d,
@@ -87,6 +87,50 @@ export function mount(db, me) {
     frame,
     achievementTimer
   const achievement = $('#achievement')
+  const bell = $('#notificationBell'), badge = $('#notificationBadge')
+  const inbox = $('#notificationDialog'), inboxList = $('#notificationList'), inboxError = $('#notificationError')
+  let inboxBusy = false, initialInbox = true
+  const unread = () => (all?.notifications || []).filter(n=>!n.read_at)
+  function renderInbox() {
+    const notices = unread()
+    bell.hidden = false
+    badge.hidden = !notices.length
+    badge.textContent = notices.length > 99 ? '99+' : String(notices.length)
+    bell.setAttribute('aria-label', notices.length ? '通知、未読'+notices.length+'件' : '通知、未読なし')
+    inboxList.innerHTML = notices.length
+      ? `<div class="notice-summary"><span>未読 ${notices.length}件</span><button type="button" data-notice="all">すべて既読</button></div>`+
+        notices.map(n=>`<div class="notice-item"><div><p>${esc(n.body)}</p><time>${when(n.created_at)}</time></div><button type="button" data-notice="${esc(n.id)}">既読</button></div>`).join('')
+      : '<p class="empty-state">未読の通知はありません</p>'
+    if (inboxBusy) for (const b of inboxList.querySelectorAll('button')) b.disabled=true
+  }
+  function openInbox() {
+    if (inbox.open || editor.open) return
+    inboxError.textContent=''
+    renderInbox()
+    inbox.showModal()
+    bell.setAttribute('aria-expanded','true')
+  }
+  bell.onclick = openInbox
+  inbox.onclose = () => bell.setAttribute('aria-expanded','false')
+  inbox.onclick = async e => {
+    const button=e.target.closest('[data-notice]')
+    if (!button) return
+    if (button.dataset.notice==='close') { inbox.close(); return }
+    if (inboxBusy) return
+    const ids=unread().filter(n=>button.dataset.notice==='all'||n.id===button.dataset.notice).map(n=>n.id)
+    if (!ids.length) return
+    inboxBusy=true
+    inboxError.textContent=''
+    renderInbox()
+    const now=new Date().toISOString()
+    try {
+      await result(db.from('notifications').update({read_at:now}).in('id',ids))
+      if (disposed()) return
+      for (const n of all.notifications) if(ids.includes(n.id)) n.read_at=now
+      await refresh(true)
+    } catch { inboxError.textContent='既読にできませんでした。再試行してください。' }
+    finally { inboxBusy=false; if(!disposed()) renderInbox() }
+  }
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
   let motion = !reducedMotion.matches
   function setMotion() {
@@ -205,6 +249,15 @@ export function mount(db, me) {
       }
       if (force || JSON.stringify(next) !== JSON.stringify(all)) {
         all = next
+        renderInbox()
+        if (initialInbox) {
+          initialInbox=false
+          const seen='lab-notice-seen:'+me
+          if (!sessionStorage.getItem(seen)) {
+            sessionStorage.setItem(seen,'1')
+            if (unread().length) openInbox()
+          }
+        }
         team = all.pairs.find((t) => t.id === team?.id) || all.pairs[0]
         render()
       }
@@ -219,7 +272,7 @@ export function mount(db, me) {
   const poll = () => {
     if (!document.hidden && !busy && !editor.open) refresh()
   }
-  const timer = setInterval(poll, 20000)
+  const timer = setInterval(poll, 10000)
   document.addEventListener('visibilitychange', poll, { signal: cancel.signal })
   lab.onchange = (e) => {
     if (e.target.name === 'team') {
@@ -269,40 +322,31 @@ export function mount(db, me) {
   }
   const finish = (target, removing = false) => rpc('finish', { target, removing })
   function uploadForm(action, id) {
-    const kind = action === 'demo' ? 'demo' : action === 'submit' ? 'submission' : null
-    const options = kind
-      ? [[kind, kinds[kind]]]
-      : Object.entries(kinds).filter(([k]) => k !== 'submission')
+    const fixedKind = action === 'demo' ? 'demo' : action === 'submit' ? 'submission' : null
+    const canSubmit = team.student===me
+    const available = d.missions.filter(m=>!m.archived_at)
+    const submittable = available.filter(m=>['未着手','練習中','再提出'].includes(m.status))
+    const choices = Object.entries(kinds)
+    const defaultKind = fixedKind || 'practice'
+    const kindCards = `<fieldset class="rating-choices kind-choices"><legend>種別</legend><div class="rating-options kind-options">${choices.map(([value,label])=>{
+      const unavailable=(fixedKind!==null && value!==fixedKind) || (value==='submission' && (!canSubmit || !submittable.length))
+      return `<label class="rating-option"><input type="radio" name="kind" value="${esc(value)}" ${value===defaultKind?'checked':''} ${unavailable?'disabled':''}><span>${esc(label)}</span></label>`
+    }).join('')}</div></fieldset>`
+    const missionField = select('課題','mission', id ? [[id,d.missions.find(m=>m.id===id).title]] : [['','なし'],...available.map(m=>[m.id,m.title])])
     dialog(
       'AUDIO LAB',
-      field('タイトル', 'title') +
-        select('種別', 'kind', options) +
-        select(
-          '課題',
-          'mission',
-          id
-            ? [[id, d.missions.find((m) => m.id === id).title]]
-            : [['', 'なし'], ...d.missions.filter((m) => !m.archived_at).map((m) => [m.id, m.title])],
-        ) +
-        field(
-          '音源 • 最大 50 MB / MP3 320kbps 推奨',
-          'file',
-          '',
-          'type="file" required accept=".mp3,.wav,.m4a"',
-        ) +
-        area(),
+      field('タイトル', 'title') + kindCards + missionField +
+      field('音源・画像 • 最大50MB', 'file', '', `type="file" required accept="${esc(fileAccept)}"`) +
+      '<p class="file-hint">音源：MP3・WAV・M4A ／ 画像：各種画像形式</p>' + area(),
       async ({ file, mission, ...form }) => {
+        if (form.kind==='submission' && (!canSubmit || !submittable.some(m=>m.id===mission))) throw Error('提出する課題を選択してください。')
         const progress = editor.querySelector('progress')
         progress.hidden = false
         progress.removeAttribute('value')
         const meta = await inspect(file, d.usage)
         if (disposed()) return
         const track = await result(
-          db
-            .from('audio')
-            .insert({ ...meta, ...form, mission: mission || null, pair_id: team.id })
-            .select()
-            .single(),
+          db.from('audio').insert({ ...meta, ...form, mission: mission || null, pair_id: team.id }).select().single(),
         )
         progress.value = 0
         try {
@@ -314,52 +358,62 @@ export function mount(db, me) {
         }
       },
     )
+    const missionSelect=editor.querySelector('[name=mission]')
+    const updateMission=()=>{
+      const submission=editor.querySelector('[name=kind]:checked')?.value==='submission'
+      for (const option of missionSelect.options) option.disabled=submission&&!submittable.some(m=>m.id===option.value)
+      missionSelect.required=submission
+      if(missionSelect.selectedOptions[0]?.disabled) missionSelect.value=submission?(submittable[0]?.id||''):''
+    }
+    editor.querySelector('.kind-options').addEventListener('change',updateMission)
+    updateMission()
   }
   function comments() {
+    if (!playing) return
     const audio = player.querySelector('audio')
-    if (!audio) return
-    const list = d.comments.filter((c) => c.audio_id === playing.id).sort((a, b) => a.at_ms - b.at_ms)
-    const paint = () => {
-      draw(player.querySelector('canvas'), playing, audio.currentTime, list)
-      player.querySelector('output').textContent =
-        clock(audio.currentTime) + ' / ' + clock(playing.duration)
+    const image = isImage(playing)
+    const list = d.comments.filter(c=>c.audio_id===playing.id).sort((a,b)=>a.at_ms-b.at_ms)
+    if(audio) {
+      const paint=()=>{
+        draw(player.querySelector('canvas'),playing,audio.currentTime,list)
+        player.querySelector('output').textContent=clock(audio.currentTime)+' / '+clock(playing.duration)
+      }
+      audio.ontimeupdate=paint
+      paint()
     }
-    audio.ontimeupdate = paint
-    paint()
-    player.querySelector('.notes').innerHTML = list
-      .map((c) => {
-        const parent = list.find((r) => r.id === c.reply_to)
-        return `<div class="note">${btn('seek', clock(c.at_ms / 1000), c.id)}
-      ${esc(d.profiles.find((p) => p.id === c.author)?.name)} · ${when(c.created_at)}
-      ${parent ? '<blockquote>↳ ' + esc(parent.body) + '</blockquote>' : ''}<p>${esc(c.body)}</p>
-      ${btn('reply', '返信', c.id)}${c.author === me ? btn('edit', '編集', c.id) + btn('remove', '削除', c.id) : ''}</div>`
-      })
-      .join('')
+    player.querySelector('.notes').innerHTML=list.map(c=>{
+      const parent=list.find(r=>r.id===c.reply_to)
+      return `<div class="note">${image?'':btn('seek',clock(c.at_ms/1000),c.id)}
+        ${esc(d.profiles.find(p=>p.id===c.author)?.name)} · ${when(c.created_at)}
+        ${parent?'<blockquote>↳ '+esc(parent.body)+'</blockquote>':''}<p>${esc(c.body)}</p>
+        ${btn('reply','返信',c.id)}${c.author===me?btn('edit','編集',c.id)+btn('remove','削除',c.id):''}</div>`
+    }).join('')
   }
   async function openTrack(a) {
     closePlayer()
-    playing = a
-    player.hidden = false
-    player.innerHTML = `<h3>${esc(a.title)}</h3>${btn('close', '閉じる')}
-      <canvas width="1400" height="180" aria-label="波形上をタップして移動"></canvas>
-      <output></output>${a.peaks ? '' : '　この音源の波形はありません'}
-      <audio controls preload="metadata"></audio>${btn('comment', '＋ 現在位置にコメント')}
+    playing=a
+    player.hidden=false
+    const image=isImage(a)
+    const preview=imageCanPreview(a)
+    player.innerHTML=`<h3>${esc(a.title)}</h3>${btn('close','閉じる')}
+      ${image?`<div class="image-preview">${preview?'<img alt="共有画像" hidden>':''}<p class="image-fallback" ${preview?'hidden':''}>この形式は端末上でプレビューできない場合があります。元の画像を保存して確認してください。</p></div>${btn('download','画像を保存',a.id)}${btn('comment','＋ 画像にコメント')}`:
+      `<canvas width="1400" height="180" aria-label="波形上をタップして移動"></canvas><output></output>${a.peaks?'':'　この音源の波形はありません'}<audio controls preload="metadata"></audio>${btn('comment','＋ 現在位置にコメント')}`}
       <p role="status"></p><div class="notes"></div>`
-    const audio = player.querySelector('audio')
-    async function sign() {
-      const { signedUrl } = await result(bucket.createSignedUrl(pathOf(a), 7200))
-      if (audio.isConnected) audio.src = signedUrl
-    }
-    audio.onerror = () => {
-      player.querySelector('[role=status]').textContent =
-        '再生できません。再度開くか MP3 に変換してください。'
-    }
-    player.querySelector('canvas').onclick = (e) => {
-      audio.currentTime = (e.offsetX / e.currentTarget.clientWidth) * a.duration
-    }
+    const audio=player.querySelector('audio'), img=player.querySelector('.image-preview img')
     comments()
-    player.scrollIntoView({ block: 'start' })
-    await sign()
+    player.scrollIntoView({block:'start'})
+    if(image&&!preview) return
+    const {signedUrl}=await result(bucket(a).createSignedUrl(pathOf(a),7200))
+    if(playing?.id!==a.id||disposed()) return
+    if(img) {
+      img.onload=()=>{img.hidden=false}
+      img.onerror=()=>{img.hidden=true;player.querySelector('.image-fallback').hidden=false}
+      img.src=signedUrl
+    } else if(audio){
+      audio.onerror=()=>{player.querySelector('[role=status]').textContent='再生できません。再度開くか MP3 に変換してください。'}
+      player.querySelector('canvas').onclick=e=>{audio.currentTime=(e.offsetX/e.currentTarget.clientWidth)*a.duration}
+      audio.src=signedUrl
+    }
   }
   async function act(action, id) {
     const track = d.audio.find((a) => a.id === id)
@@ -528,9 +582,6 @@ export function mount(db, me) {
       case 'advance':
         await rpc('advance', { target: id })
         break
-      case 'read':
-        await result(db.from('notifications').update({ read_at: new Date().toISOString() }).eq('id', id))
-        break
       case 'submit':
       case 'demo':
       case 'upload':
@@ -539,8 +590,8 @@ export function mount(db, me) {
         await finish(id)
         break
       case 'delete':
-        if (!confirm('音源を削除しますか？ 履歴と添削は残ります。')) return
-        await result(bucket.remove([pathOf(track)]))
+        if (!confirm('ファイルを削除しますか？ 履歴と添削は残ります。')) return
+        await result(bucket(track).remove([pathOf(track)]))
         await finish(id, true)
         break
       case 'play':
@@ -549,7 +600,7 @@ export function mount(db, me) {
         return closePlayer()
       case 'download': {
         const { signedUrl } = await result(
-          bucket.createSignedUrl(pathOf(track), 120, { download: track.title + '.' + track.ext }),
+          bucket(track).createSignedUrl(pathOf(track), 120, { download: track.title + '.' + track.ext }),
         )
         if (!disposed()) location.assign(signedUrl)
         return
@@ -564,10 +615,10 @@ export function mount(db, me) {
       case 'comment':
       case 'edit':
       case 'reply': {
-        audio.pause()
-        const at = note?.at_ms ?? Math.round(audio.currentTime * 1000)
+        audio?.pause()
+        const at = note?.at_ms ?? (audio ? Math.round(audio.currentTime * 1000) : 0)
         return dialog(
-          clock(at / 1000),
+          isImage(playing) ? '画像コメント' : clock(at / 1000),
           area(action === 'reply' ? '返信' : 'コメント', action === 'edit' ? note.body : '', true),
           (v) =>
             action === 'edit'
@@ -602,6 +653,12 @@ export function mount(db, me) {
     closePlayer()
     editor.close()
     editor.replaceChildren()
+    inbox.close()
+    bell.hidden=true
+    badge.hidden=true
+    bell.onclick=inbox.onclick=inbox.onclose=null
+    inboxList.replaceChildren()
+    inboxError.textContent=''
     lab.hidden = true
     lab.onclick = lab.onchange = nav.onclick = motionButton.onclick = null
     nav.hidden = true

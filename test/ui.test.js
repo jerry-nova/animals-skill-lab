@@ -43,7 +43,7 @@ for (const [width, role] of [
   [375, 'admin'],
   [1280, 'admin'],
 ]) {
-  test('Chromium V1.7.4 mock API ' + role + ' ' + width, async (t) => {
+  test('Chromium V1.8 mock API ' + role + ' ' + width, async (t) => {
     const server = await preview({ preview: { host: '127.0.0.1', port: 0 } })
     t.after(() => server.close())
     const browser = await chromium.launch({
@@ -95,7 +95,8 @@ for (const [width, role] of [
     wav.write('data', 36)
     wav.writeUInt32LE(16000, 40)
     for (let i = 0; i < 8000; i++) wav.writeInt16LE(Math.round(Math.sin(i * 0.2) * 22000), 44 + 2 * i)
-    let assigned,
+    const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j9WQAAAAASUVORK5CYII=','base64')
+    let assigned, imageUploaded=false,
       uploaded = false,
       version = 'v1'
     const errors = []
@@ -120,13 +121,18 @@ for (const [width, role] of [
       if (path === '/auth/v1/logout') return route.fulfill({ json: {} })
       if (path.startsWith('/storage/v1/object/sign/')) {
         if (req.method() === 'POST')
-          return route.fulfill({ json: { signedURL: '/object/sign/lab-audio/test.wav?token=test' } })
+          return route.fulfill({ json: { signedURL: path.includes('lab-images')?'/object/sign/lab-images/test.png?token=test':'/object/sign/lab-audio/test.wav?token=test' } })
+        if (path.includes('lab-images')) return route.fulfill({body:png,contentType:'image/png'})
         return route.fulfill({
           status: 206,
           headers: { 'accept-ranges': 'bytes', 'content-range': 'bytes 0-16043/16044' },
           body: wav,
           contentType: 'audio/wav',
         })
+      }
+      if(path.startsWith('/storage/v1/object/lab-images/')){
+        imageUploaded=req.postDataBuffer().equals(png)&&req.headers()['content-type']==='image/png'
+        return route.fulfill({json:{}})
       }
       if (path.startsWith('/storage/v1/object/lab-audio/')) {
         uploaded =
@@ -140,7 +146,7 @@ for (const [width, role] of [
         return route.fulfill({ json: task })
       }
       if (path.endsWith('/rpc/lab_finish')) {
-        tables.audio[0].ready = true
+        tables.audio.find(a=>a.id===req.postDataJSON().target).ready = true
         return route.fulfill({ json: null })
       }
       const table = path.split('/').pop()
@@ -150,7 +156,12 @@ for (const [width, role] of [
         rows.push(item)
         return route.fulfill({ json: item })
       }
-      if (req.method() === 'PATCH') Object.assign(rows[0], req.postDataJSON())
+      if (req.method() === 'PATCH') {
+        const filter=new URL(req.url()).searchParams.get('id')
+        if(table==='notifications') {
+          for(const row of rows) if(!filter||filter.includes(row.id)) Object.assign(row,req.postDataJSON())
+        } else Object.assign(rows[0],req.postDataJSON())
+      }
       if (req.method() === 'DELETE') rows.shift()
       return route.fulfill({
         json: path.endsWith('/profiles') && new URL(req.url()).searchParams.has('id') ? [rows[0]] : rows,
@@ -177,6 +188,9 @@ for (const [width, role] of [
     await page.fill('[type=password]', code)
     await page.click('form button')
     await page.waitForSelector('body[data-role=' + role + '] h2')
+    await page.locator('#notificationDialog[open]').waitFor()
+    assert.equal(await page.locator('#notificationBadge').innerText(),'1')
+    await page.locator('#notificationDialog [data-notice=close]').click()
     await page.reload()
     await page.waitForSelector('body[data-role=' + role + '] h2')
     const act = (action) =>
@@ -186,19 +200,25 @@ for (const [width, role] of [
         .click()
     const tab = (title) => page.locator('nav button', { hasText: title }).click()
     const save = async () => {
-      await page.locator('dialog form button').first().click()
+      await page.locator('#editor form button').first().click()
       await page.waitForFunction(
         () =>
-          !document.querySelector('dialog').open ||
-          document.querySelector('dialog [role=alert]').textContent !== '処理中…',
+          !document.querySelector('#editor').open ||
+          document.querySelector('#editor [role=alert]').textContent !== '処理中…',
         null,
         { timeout: 10000 },
       )
-      if (await page.locator('dialog').isVisible())
-        throw Error(await page.locator('dialog [role=alert]').textContent())
-      await page.waitForSelector('dialog', { state: 'hidden', timeout: 10000 })
+      if (await page.locator('#editor').isVisible())
+        throw Error(await page.locator('#editor [role=alert]').textContent())
+      await page.waitForSelector('#editor', { state: 'hidden', timeout: 10000 })
     }
     await page.waitForSelector('.radar')
+    assert.equal(await page.locator('#notificationDialog').isVisible(),false,'login popup must not repeat on reload')
+    assert.ok(await page.locator('#notificationBell').isVisible())
+    await page.evaluate(()=>window.scrollTo({top:document.documentElement.scrollHeight,behavior:'instant'}))
+    const bellRect=await page.locator('#notificationBell').boundingBox()
+    assert.ok(bellRect.y>=0 && bellRect.y<90,'notification bell must remain visible while scrolling')
+    await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}))
     assert.doesNotMatch(await page.locator('.toolbar').innerText(), /担当ペア/)
     const studentPicker = page.getByRole('combobox', {name:'受講生を選択'})
     assert.equal(await studentPicker.count(), coach ? 1 : 0)
@@ -274,20 +294,30 @@ for (const [width, role] of [
     assert.match(await page.innerText('.stage-now'), /STAGE 01/)
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     await page.waitForSelector('.warn')
-    await act('read')
-    await page.getByText('既読', { exact: true }).waitFor()
+    await page.locator('#notificationBell').click()
+    await page.locator('#notificationDialog').getByRole('button',{name:'既読',exact:true}).click()
+    await page.getByText('未読の通知はありません').waitFor()
+    assert.equal(await page.locator('#notificationBadge').isVisible(),false)
+    await page.locator('#notificationDialog [data-notice=close]').click()
     version = 'v2'
     tables.notifications.push({ id: randomUUID(), body: '別端末の更新', created_at })
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
-    await page.getByText('別端末の更新').waitFor()
+    await page.locator('#notificationBadge:visible').waitFor()
+    assert.equal(await page.locator('#notificationDialog').isVisible(),false)
     assert.equal(await page.locator('#screen').evaluate(el => el.classList.contains('motion-enter')), false)
+    await tab('SKILLS')
+    await page.locator('#notificationBell').click()
+    await page.getByText('別端末の更新').waitFor()
+    await page.locator('#notificationDialog').getByRole('button',{name:'すべて既読'}).click()
+    await page.getByText('未読の通知はありません').waitFor()
+    await page.locator('#notificationDialog [data-notice=close]').click()
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await tab('SKILLS')
     assert.equal(await page.locator('#screen > article').evaluate(el => getComputedStyle(el).animationName), 'none')
     await page.emulateMedia({ reducedMotion: 'no-preference' })
     assert.equal(await page.locator('[data-act=skill]').count(), coach ? 1 : 0)
     await act('rate')
-    const ratingDialog = page.locator('dialog')
+    const ratingDialog = page.locator('#editor')
     assert.equal(await ratingDialog.locator('select[name=score]').count(), 0)
     assert.equal(await ratingDialog.getByRole('radio').count(), 5)
     assert.ok(await ratingDialog.getByRole('radio', {name:'未評価',exact:true}).isChecked())
@@ -405,12 +435,12 @@ for (const [width, role] of [
       await act('skill')
       assert.equal(await page.inputValue('[name=level]'), '1')
       assert.equal(await page.locator('[name=parent] option').count(), 6)
-      await page.click('dialog [data-act=cancel]')
+      await page.click('#editor [data-act=cancel]')
       await tab('MISSION')
       await act('new')
       assert.equal(await page.locator('[name=targets]').count(), 5)
       await page.getByText('BPMの理解').waitFor()
-      await page.click('dialog [data-act=cancel]')
+      await page.click('#editor [data-act=cancel]')
     }
     await tab('SKILLS')
     await remote(1, 1, 3)
@@ -427,7 +457,7 @@ for (const [width, role] of [
       assert.ok(
         await page.evaluate(
           () =>
-            document.querySelector('dialog').scrollWidth <= document.querySelector('dialog').clientWidth,
+            document.querySelector('#editor').scrollWidth <= document.querySelector('#editor').clientWidth,
         ),
       )
       await page.getByLabel('BPM合わせ').check()
@@ -474,6 +504,34 @@ for (const [width, role] of [
     await page.waitForFunction(() => document.querySelectorAll('.note').length === 1)
     assert.equal(tables.comments.length, 1)
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    await act('close')
+    await act('upload')
+    const kindPicker=page.locator('#editor .kind-options')
+    assert.equal(await kindPicker.getByRole('radio').count(),4)
+    assert.equal(await page.locator('#editor select[name=kind]').count(),0)
+    const submissionChoice=kindPicker.getByRole('radio',{name:'課題提出'})
+    if(coach) assert.ok(await submissionChoice.isDisabled())
+    else {
+      await submissionChoice.check()
+      assert.equal(await page.locator('#editor select[name=mission]').inputValue(),task)
+      assert.equal(await page.locator('#editor select[name=mission]').getAttribute('required'),'')
+    }
+    await kindPicker.getByRole('radio',{name:'上手くいったMIX'}).check()
+    await page.fill('[name=title]','photo')
+    await page.setInputFiles('#editor input[type=file]',{name:'image.png',mimeType:'image/png',buffer:png})
+    await save()
+    assert.ok(imageUploaded)
+    const photo=tables.audio.find(a=>a.title==='photo')
+    assert.equal(photo.image_mime,'image/png')
+    assert.equal(photo.duration,0)
+    assert.equal(photo.kind,'free')
+    await page.locator('[data-act=play][data-id="'+photo.id+'"]').click()
+    await page.locator('.image-preview img:visible').waitFor()
+    assert.equal(await page.locator('#player audio').count(),0)
+    await act('comment')
+    await page.fill('#editor textarea','画像コメント')
+    await save()
+    assert.equal(tables.comments.at(-1).at_ms,0)
     await act('close')
     assert.deepEqual(errors, [])
     await page.click('#logout')

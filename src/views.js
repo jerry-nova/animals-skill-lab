@@ -1,10 +1,10 @@
 import { curriculum } from './levels.js'
-import { clock } from './audio.js'
+import { clock, isImage } from './audio.js'
 export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';')
 export const when = (v) =>
   v ? new Date(v).toLocaleString('ja-JP', { dateStyle: 'short', timeStyle: 'short' }) : '期限なし'
 export const marks = ['×', '△', '○', '◎']
-export const kinds = { practice: '練習', free: '自由練習', demo: 'お手本', submission: '課題提出' }
+export const kinds = { practice: '練習', submission: '課題提出', demo: 'お手本', free: '上手くいったMIX' }
 export const mb = (n) => (n / 1e6).toFixed(2) + ' MB'
 export const btn = (action, label, id = '') =>
   `<button type="button" data-act="${action}" data-id="${esc(id)}">${esc(label)}</button>`
@@ -96,18 +96,18 @@ export function view(d, team, me, page, options = {}) {
   const track = (a) =>
     row(
       `<strong>${esc(a.title)}</strong><time>${kinds[a.kind]} · ${name(a.owner_id)} · ${when(a.created_at)}</time>
-  <p>${clock(a.duration)}　${mb(a.bytes)}　${a.ext.toUpperCase()}　${esc(a.body)}</p>${esc(d.missions.find((m) => m.id === a.mission)?.title)}`,
+  <p>${isImage(a)?'画像':clock(a.duration)}　${mb(a.bytes)}　${a.ext.toUpperCase()}　${esc(a.body)}</p>${esc(d.missions.find((m) => m.id === a.mission)?.title)}`,
       a.deleted_at
         ? '<details><summary>削除済み · 添削履歴</summary>' +
             (d.comments
               .filter((c) => c.audio_id === a.id)
               .map(
                 (c) =>
-                  `<p>${clock(c.at_ms / 1000)}　${name(c.author)} · ${when(c.created_at)}<br>${esc(c.body)}</p>`,
+                  `<p>${isImage(a)?'画像コメント':clock(c.at_ms / 1000)}　${name(c.author)} · ${when(c.created_at)}<br>${esc(c.body)}</p>`,
               )
               .join('') || 'コメントなし') +
             '</details>'
-        : `<div>${a.ready ? btn('play', '▶ 試聴', a.id) + btn('download', '保存', a.id) : btn('finish', '送信確認', a.id)}
+        : `<div>${a.ready ? btn('play', isImage(a)?'画像を見る':'▶ 試聴', a.id) + btn('download', '保存', a.id) : btn('finish', '送信確認', a.id)}
   ${a.owner_id === me ? btn('delete', '削除', a.id) : ''}</div>`,
     )
   const active = d.missions.filter((m) => !m.archived_at && m.status !== '合格')
@@ -115,7 +115,7 @@ export function view(d, team, me, page, options = {}) {
   const usage = panel(
     'STORAGE',
     `<b>${(d.usage / 1e7).toFixed(2)}%</b><meter min="0" max="1000000000" value="${d.usage}"></meter>
-    ${mb(d.usage)} 使用 · 残り ${mb(1e9 - d.usage)}${d.usage >= 8e8 ? '<p class="warn">80% 以上使用中。不要な音源を削除してください。</p>' : ''}`,
+    ${mb(d.usage)} 使用 · 残り ${mb(1e9 - d.usage)}${d.usage >= 8e8 ? '<p class="warn">80% 以上使用中。不要な音源・画像を削除してください。</p>' : ''}`,
   )
   const legend = '<span class="pink">● 自己評価</span>　<span class="blue">● 講師評価</span>'
   if (page === 'HOME') {
@@ -174,8 +174,7 @@ export function view(d, team, me, page, options = {}) {
       </div>
       <div class="home-secondary">
         ${panel('MISSION　未提出 ' + todo.length,active.map(m=>row(esc(m.title)+'<br><time>'+when(m.due_at)+'</time>',btn('missions',m.status))).join(''),'module')}
-        ${panel('INBOX',d.notifications.map(n=>row(esc(n.body)+'<br><time>'+when(n.created_at)+'</time>',n.read_at?'<span>既読</span>':btn('read','既読にする',n.id))).join(''),'module')}
-        ${panel('RECENT AUDIO',d.audio.filter(a=>a.ready&&!a.deleted_at).slice(0,3).map(track).join(''),'module')}
+        ${panel('RECENT FILES',d.audio.filter(a=>a.ready&&!a.deleted_at).slice(0,3).map(track).join(''),'module')}
         ${usage}
       </div>
     </div>`
@@ -284,10 +283,10 @@ export function view(d, team, me, page, options = {}) {
     )
   return (
     '<section class="page-shell audio-page"><h1>AUDIO LAB</h1>' +
-    btn('upload', '＋ 音源をアップロード') +
+    btn('upload', '＋ 音源・画像をアップロード') +
     usage +
     panel(
-      'AUDIO FILES',
+      'MEDIA FILES',
       d.audio
         .filter((a) => a.ready || (!a.deleted_at && a.owner_id === me))
         .map(track)
