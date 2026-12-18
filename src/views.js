@@ -133,8 +133,8 @@ export function view(d, team, me, page, options = {}) {
     const stepMarks = (course) => Array.from({length:course.size},(_,i)=>`<i class="${i<course.done?'on':''}"></i>`).join('')
     const road = tiers.map(level => `<div class="stage-list course-map ${level==='番外編'?'extra-map':''}" data-tier-map="${level}" ${level===selectedTier?'':'hidden'}>${courses.filter(c=>c.level===level).map(c=>{
       const isDone=c.open&&c.done===c.size
-      return `<button type="button" class="stage-node course ${isDone?'done ':''}${c.open?'':'locked'}" data-act="select-stage" data-id="${c.code}" ${c===current?'aria-current="step"':''} ${c.open?'':'aria-disabled="true"'}>
-      <div class="node-head"><time class="node-code">${c.code}</time><span class="node-status">${isDone?'✓ 習得済':c.open?(c===current?'● 進行中':'解放済'):'ロック'}</span></div>
+      return `<button type="button" class="stage-node course ${isDone?'done ':''}${c.open?'':coach?'locked previewable':'locked'}" data-act="select-stage" data-id="${c.code}" ${c===current?'aria-current="step"':''} ${c.open||coach?'':'aria-disabled="true"'}>
+      <div class="node-head"><time class="node-code">${c.code}</time><span class="node-status">${isDone?'✓ 習得済':c.open?(c===current?'● 進行中':'解放済'):coach?'ロック · 閲覧可':'ロック'}</span></div>
       <span class="node-title">${esc(c.title)}</span>
       <div class="node-meter">${stepMarks(c)}<span>${c.done} / ${c.size}</span></div>
       <meter class="sr-only" aria-label="${c.code}" value="${c.done}" max="${c.size}"></meter></button>`
@@ -181,20 +181,24 @@ export function view(d, team, me, page, options = {}) {
   }
   if (page === 'SKILLS') {
     const admin = d.profiles.find((p) => p.id === me)?.role === 'admin'
+    // The instructor sees the entire fixed catalog, but locked items remain read-only.
+    // Do not change groups/ids: they are also used for rating and assignment eligibility.
+    const listed = coach ? [...courses, ...groups.filter(g => g.code === '追加')] : groups
+    const listedIds = new Set(listed.flatMap(g => g.skills.map(s => s.id)))
     const visited = new Set()
-    function branch(s, group) {
+    function branch(s, group, readOnly) {
       if (visited.has(s.id)) return ''
       visited.add(s.id)
       const children = group
         .filter((c) => c.parent === s.id)
-        .map((child) => branch(child, group))
+        .map((child) => branch(child, group, readOnly))
         .join('')
       return `<div class="branch">
         <strong>${esc(s.label_ja ?? s.name)}</strong>${s.label_ja && s.label_ja !== s.name ? `<small>${esc(s.name)}</small>` : ''}<p>${esc(s.description)}</p>
         <div class="skill-controls">
           <span>${comparison(s)}</span>
-          <div>${btn('rate', coach ? '講師評価' : '自己評価', s.id)}
-          ${admin && s.curriculum_no == null ? btn('skill', '編集', s.id) : ''}</div>
+          ${readOnly ? '' : `<div>${btn('rate', coach ? '講師評価' : '自己評価', s.id)}
+          ${admin && s.curriculum_no == null ? btn('skill', '編集', s.id) : ''}</div>`}
           <details class="skill-history" data-skill="${esc(s.id)}">
             <summary aria-label="${esc(s.name)}の評価履歴">評価履歴</summary>
             <div class="history-list"></div>
@@ -203,18 +207,19 @@ export function view(d, team, me, page, options = {}) {
         ${children}</div>`
     }
     const historicalIds = new Set(d.ratings.filter((r) => r.pair_id === team.id).map((r) => r.skill))
-    const lockedHistory = d.skills.filter((s) => !ids.has(s.id) && historicalIds.has(s.id))
+    const lockedHistory = d.skills.filter((s) => !listedIds.has(s.id) && historicalIds.has(s.id))
     return panel(
       'SKILLS',
       legend +
         '<p>◎ 習得済み　○ 概ねできる　△ 練習が必要　× 未習得</p>' +
         (admin ? btn('skill', '＋ スキル追加') : '') +
-        groups
+        listed
           .map(
-            ({ code, title, skills: group, level }) =>
-              `<details class="stage-group" ${(options.stage || current.code) === code || code === '追加' ? 'open' : ''}><summary>${level} · ${code}　${title}</summary>` +
+            ({ code, title, skills: group, level, open }) =>
+              `<details class="stage-group${open ? '' : ' stage-preview'}" data-stage="${esc(code)}" ${(options.stage || current.code) === code || code === '追加' ? 'open' : ''}><summary>${level} · ${code}　${title}${open ? '' : '<span class="preview-status">'+lockIcon+'ロック中 · 閲覧のみ</span>'}</summary>` +
+              (open ? '' : `<p class="preview-note">${level === '番外編' ? '必修60項目をすべて習得すると解放されます。' : '前の全ステージを習得すると解放されます。'} 解放までは評価・課題への追加はできません。</p>`) +
               [...group.filter((s) => !group.some((p) => p.id === s.parent)), ...group]
-                .map((s) => branch(s, group))
+                .map((s) => branch(s, group, !open))
                 .join('') +
               '</details>',
           )

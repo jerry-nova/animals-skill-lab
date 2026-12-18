@@ -214,7 +214,7 @@ export function mount(db, me) {
       .join('')
     nav.hidden = false
     $('#pageLabel').textContent = page
-    if (selectedStage && !state.groups.some(g=>g.code===selectedStage)) selectedStage = undefined
+    if (selectedStage && !(team.coach === me ? state.courses : state.groups).some(g=>g.code===selectedStage)) selectedStage = undefined
     cancelAnimationFrame(frame)
     screen.classList.toggle('motion-enter', enter)
     screen.classList.toggle('motion-progress', progress)
@@ -419,7 +419,7 @@ export function mount(db, me) {
     const track = d.audio.find((a) => a.id === id)
     const note = d.comments.find((c) => c.id === id)
     const audio = player.querySelector('audio')
-    const { groups } = curriculum(d, team)
+    const { groups, courses } = curriculum(d, team)
     const visible = groups.flatMap((g) => g.skills)
 
     const available = visible.map((s) => [s.id, s.name])
@@ -431,14 +431,17 @@ export function mount(db, me) {
         return
       }
       case 'select-stage': {
-        if (!groups.some(g => g.code === id)) {
+        if (!(team.coach === me ? courses : groups).some(g => g.code === id)) {
           announce('未解放のステージです。前のステージを習得すると解放されます。')
           return
         }
         selectedStage = id
         page = 'SKILLS'
         render()
-        window.scrollTo({ top: 0, behavior: 'instant' })
+        if (team.coach === me && !groups.some(g => g.code === id)) {
+          const target = [...screen.querySelectorAll('[data-stage]')].find(g => g.dataset.stage === id)
+          target?.scrollIntoView({ block: 'start', behavior: 'instant' })
+        } else window.scrollTo({ top: 0, behavior: 'instant' })
         return
       }
       case 'page':
