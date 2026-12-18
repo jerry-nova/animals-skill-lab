@@ -14,7 +14,7 @@ test('PostgreSQL: row isolation, immutable ratings, coach permissions and privat
     create schema auth; create schema storage;
     create table auth.users(id uuid primary key);
     create function auth.uid() returns uuid language sql as $$ select current_setting('app.uid')::uuid $$;
-    create table storage.buckets(id text,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
+    create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
     create table storage.objects(bucket_id text,name text,metadata jsonb);
     alter table storage.objects enable row level security;
     grant usage on schema auth,storage to authenticated,anon;
@@ -262,6 +262,40 @@ test('PostgreSQL: row isolation, immutable ratings, coach permissions and privat
   assert.equal(await scalar('select reply_to from comments'), null)
   for (let i = 0; i < 19; i++) await db.exec(reserve('free', 50000000))
   await assert.rejects(db.exec(reserve('free', 50000000)), /容量不足/)
+  // V1.8: preserve historical audio and use one shared quota for private images.
+  await db.exec('reset role')
+  const oldAudio=await scalar("select jsonb_agg(to_jsonb(a) order by id)::text from audio a")
+  const v18=await readFile('supabase/migrations/008_lab_media_notifications.sql','utf8')
+  await db.exec(v18)
+  await db.exec(v18)
+  assert.equal(await scalar("select jsonb_agg(to_jsonb(a)-'image_mime' order by id)::text from audio a"),oldAudio)
+  assert.equal(await scalar("select public from storage.buckets where id='lab-images'"),false)
+  await login(student)
+  const usageBefore=await scalar('select lab_usage()')
+  const photo=await scalar(`insert into audio(pair_id,title,kind,bytes,duration,ext,image_mime)
+    values ('${pair}','photo','free',1000,0,'heic','image/heic') returning id`)
+  const photoObject=`insert into storage.objects values ('lab-images','${pair}/${photo}.heic','{"size":1000,"mimetype":"image/heic"}')`
+  assert.equal(await scalar('select lab_usage()'),Number(usageBefore)+1000)
+  await denied(`insert into storage.objects values ('lab-audio','${pair}/${photo}.heic','{"size":1000,"mimetype":"image/heic"}')`)
+  await login(admin)
+  await denied(photoObject)
+  assert.equal(await scalar("select count(*) from storage.objects where bucket_id='lab-images'"),0)
+  await login(student)
+  await db.exec(photoObject)
+  await db.exec(finish(photo))
+  await login(admin)
+  assert.equal(await scalar("select count(*) from storage.objects where bucket_id='lab-images'"),1)
+  assert.match(await scalar("select body from notifications where body like '%画像が届きました%' limit 1"),/S：画像が届きました/)
+  await db.exec(`insert into comments(pair_id,audio_id,body,at_ms) values ('${pair}','${photo}','image comment',0)`)
+  await denied(`insert into comments(pair_id,audio_id,body,at_ms) values ('${pair}','${photo}','bad',1)`)
+  await db.exec("update comments set body='updated image comment' where audio_id='"+photo+"'")
+  await login(student)
+  assert.equal(await scalar("select count(*) from notifications where body like '%画像%コメント%届きました%'"),1)
+  assert.equal(await scalar("select count(*) from notifications where body like '%画像%コメント%更新%'"),1)
+  await db.exec(`delete from storage.objects where name='${pair}/${photo}.heic'`)
+  await db.exec(finish(photo,true))
+  assert.equal(await scalar('select lab_usage()'),usageBefore)
+  assert.equal(await scalar("select count(*) from comments where audio_id='"+photo+"'"),1)
   await login(stranger)
   await count('profiles', 1)
   for (const table of [
